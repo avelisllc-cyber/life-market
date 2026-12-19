@@ -1,0 +1,133 @@
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'Terms of Service | Life Market',
+};
+
+export default function TermsPage() {
+  return (
+    <article className="space-y-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <header>
+        <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Legal</p>
+        <h1 className="mt-1 text-3xl font-extrabold text-slate-900">Terms of Service</h1>
+        <p className="mt-2 text-sm text-slate-500">
+          Life Market is a California home-services marketplace operated by Avelis LLC (“Avelis”).
+          These terms apply when you use Life Market, initially serving Los Angeles neighborhoods
+          and eligible Los Angeles ZIP codes. Formal legal counsel review is recommended
+          prior to public launch.
+        </p>
+      </header>
+
+      <section className="space-y-3 text-sm leading-7 text-slate-700">
+        <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+          <strong>Launch placeholder:</strong> These Terms require final review and approval by
+          California counsel before public launch.
+        </p>
+        <h2 className="text-lg font-bold text-slate-900">Marketplace role</h2>
+        <p>
+          Avelis, through the Life Market service, provides a marketplace and booking tools for
+          customers and independent service professionals (“Pros”). Unless a separate written
+          agreement says otherwise, a Pro—not Avelis—provides and is responsible for the contracted
+          home service. Avelis does not guarantee a Pro&apos;s availability, work quality, license,
+          insurance, or suitability for a particular project.
+          A Pro&apos;s worker classification depends on the actual relationship and applicable law;
+          using an independent-contractor label does not determine that classification.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Platform commission and Pro payouts</h2>
+        <p>
+          Platform service fees and Pro commission rates may vary by loyalty tier and may change.
+          The applicable booking charges, including any service or protection fees, are shown before
+          checkout. Pro commission rates and estimated Pro share are shown where applicable.
+          The Pro commission is deducted from the Pro&apos;s service amount and is not added again
+          to the customer total. The protection fee is a separate customer charge.
+          The estimated Pro share is informational and is not a payment or transfer to a Pro. Stripe
+          processing fees and any permitted refund or cancellation adjustments are reported
+          separately.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Bookings, prices, and custom quotes</h2>
+        <p>
+          Customers may book directly at the listed hourly or base price, with the selected service
+          duration, add-ons, and any disclosed platform or California protection fees shown in the
+          booking breakdown. Before booking, customers may use in-app messages to clarify scope or
+          request an optional custom quote. A message or estimate alone does not change the displayed
+          total; use the amount and scope recorded in the booking confirmation. Do not start
+          additional work or incur parts costs without an approved written in-app agreement.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">In-app communication and contact masking</h2>
+        <p>
+          Keep booking questions, quote discussions, scheduling changes, and service records in Life
+          Market. The message filter may mask phone numbers, email addresses, and off-platform payment
+          handles. Masking is a safety feature, not a guarantee that every attempt to share contact
+          details will be detected. Do not send payment outside the payment method presented by Life
+          Market. Contact masking remains in place until booking confirmation.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">
+          Stripe Checkout payments and refunds
+        </h2>
+        <p>
+          In Live Mode, customer payments are processed through Stripe Checkout. This version of
+          Life Market does not hold customer funds for delayed release or make Stripe transfers to
+          Pros. Any refund must be initiated through Stripe under the cancellation policy; a booking
+          status or checklist update alone does not prove a charge, transfer, or refund. Demo Mode
+          does not process real payments.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Cancellation policy</h2>
+        <p>
+          The cancellation window is measured from the scheduled appointment start time:
+        </p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            <strong>24 or more hours before service:</strong> the customer receives a full refund,
+            unless a non-refundable payment processing fee applies and was clearly disclosed at
+            checkout.
+          </li>
+          <li>
+            <strong>Within 24 hours or customer no-show:</strong> a clearly disclosed partial
+            cancellation or no-show fee, generally from 25% to 50% or tied to documented Pro
+            schedule and preparation impact, may apply; the remainder is refunded.
+          </li>
+          <li>
+            <strong>Pro cancellation or Pro no-show:</strong> the customer receives a full refund,
+            and the incident is tracked on the Pro&apos;s account for compliance review.
+          </li>
+          <li>
+            <strong>Work already started or custom quotes:</strong> work performed on-site or
+            approved custom-quote milestones are settled based on completed work and the agreed
+            scope rather than reversed in full.
+          </li>
+        </ul>
+        <p>
+          Any Live Mode Stripe refund or fee must be processed separately; a booking status change
+          does not automatically refund or collect money.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">California licensing and project scope</h2>
+        <p>
+          California generally requires an active, correctly classified Contractors State License
+          Board (CSLB) license for covered contracting work when the total contract price, including
+          labor and materials, is $1,000 or more, subject to statutory exemptions and current law.
+          HVAC, plumbing, electrical, EV-charger, and other regulated work may require applicable
+          licensing regardless of a marketplace badge. The in-app notice is informational and is not
+          a legal determination. Customers and Pros are responsible for confirming applicable
+          licensing, permits, written scope, and price before work begins.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Records and disputes</h2>
+        <p>
+          Booking details, messages, photos, checklists, and payment references help document the
+          agreed scope and service. For a booking concern, use the customer-support contact shown
+          with the applicable booking or payment confirmation when available, or email{' '}
+          <a href="mailto:support@avelisllc.com" className="font-semibold text-emerald-800 underline underline-offset-2">
+            support@avelisllc.com
+          </a>. Keep receipts and do not rely on an in-app status alone as evidence
+          of a Stripe charge, refund, or payout.
+        </p>
+      </section>
+    </article>
+  );
+}

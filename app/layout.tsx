@@ -1,0 +1,48 @@
+import type { Metadata } from "next";
+import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { Suspense } from "react";
+import AdminAwareShell from "./admin-aware-shell";
+import LanguageProvider from "./language-provider";
+import SiteFooter from "./site-footer";
+import PlatformNotices from "./platform-notices";
+import "./globals.css";
+
+const inter = Inter({
+  variable: "--font-inter",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  variable: "--font-plus-jakarta",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "Life Market — California Local Home Services",
+  description:
+    "Verified California home service pros by ZIP code: cleaning, HVAC, plumbing, electrical & EV charger, handyman and junk removal — with transparent fees and CSLB license badges.",
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html
+      lang="en"
+      className={`${inter.variable} ${plusJakartaSans.variable} h-full antialiased`}
+    >
+      <body className="flex min-h-full flex-col bg-slate-50 text-slate-900 antialiased">
+        <LanguageProvider>
+        <PlatformNotices />
+        <Suspense
+          fallback={<div role="status" aria-label="Loading" className="min-h-48" />}
+        >
+          <AdminAwareShell>{children}</AdminAwareShell>
+        </Suspense>
+        <SiteFooter />
+        </LanguageProvider>
+      </body>
+    </html>
+  );
+}
+

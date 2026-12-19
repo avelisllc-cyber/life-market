@@ -1,0 +1,1168 @@
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabaseClient';
+import type { RealtimeChannel, Session } from '@supabase/supabase-js';
+import type {
+  ChatMessage,
+  CustomerReviewData,
+  ImageAttachment,
+  LifeMarketNotification,
+  PaymentStatus,
+  SavedAddressData,
+  ServiceProof,
+} from '@/lib/lifeMarket';
+import { maskContactDetails } from '@/lib/lifeMarket';
+import { SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
+import {
+  ALL_WEEKDAYS,
+  type BlockedDate,
+  type ProAvailability,
+} from '@/lib/lifemarket/availability';
+
+export interface DataServiceResult<T = undefined> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+  // True when the database rejected the booking because the Pro slot is taken or blocked.
+  conflict?: boolean;
+  mode: 'supabase' | 'local';
+}
+
+function isSlotConflict(error: { message?: string } | null | undefined): boolean {
+  const message = error?.message ?? '';
+  return message.includes('pro_slot_taken') ||
+    message.includes('pro_slot_blocked') ||
+    message.includes('bookings_pro_slot_unique');
+}
+
+export interface BookingData {
+  id?: string;
+  code: string;
+  providerId: string;
+  providerName: string;
+  businessName: string;
+  category: string;
+  date: string;
+  timeSlot: string;
+  alternateDate: string;
+  alternateTimeSlot: string;
+  hours: number;
+  addOns: string[];
+  totalAmount: number;
+  status: 'Pending Pro Confirmation' | 'Confirmed' | 'Completed' | 'Cancelled';
+  createdAt: string;
+  cslbLicenseNumber?: string;
+  messages: ChatMessage[];
+  acceptedDate?: string;
+  acceptedTimeSlot?: string;
+  preChecklist: Array<{ id: string; label: string; completed: boolean }>;
+  postChecklist: Array<{ id: string; label: string; completed: boolean }>;
+  cslbNoticeAcknowledged?: boolean;
+  legalAcceptedAt?: string;
+  legalVersion?: string;
+  serviceProof?: ServiceProof;
+  customerName?: string;
+  customerEmail?: string;
+  customerId?: string;
+  customerAddress?: string;
+  customerCity?: string;
+  customerZip?: string;
+  savedAddressId?: string;
+  customerRating?: number;
+  customerReview?: string;
+  baseAmount?: number;
+  addOnsAmount?: number;
+  platformFee?: number;
+  protectionFee?: number;
+  proPayout?: number;
+  commissionRate?: number;
+  commissionAmount?: number;
+  proPayoutAmount?: number;
+  paymentMode?: 'stripe' | 'stripe_test' | 'preview';
+  paymentStatus?: PaymentStatus;
+  cancelledAt?: string;
+  cancelledBy?: string;
+  cancellationFee?: number;
+  refundedAt?: string;
+}
+
+export interface RemoteBookingMessage extends ChatMessage {
+  bookingCode: string;
+}
+
+const BOOKINGS_KEY = 'life-market-bookings';
+const REVIEWS_KEY = 'life-market-customer-reviews';
+const BOOKING_CONFLICTS_KEY = 'life-market-booking-sync-conflicts';
+const bookingSaves = new Map<string, Promise<DataServiceResult<BookingData>>>();
+const bookingSlots = new Map<string, Promise<void>>();
+const customerDataSyncs = new Map<string, Promise<DataServiceResult>>();
+const bookingLoads = new Map<string, Promise<DataServiceResult<BookingData[]>>>();
+
+export function getDataMode(): 'supabase' | 'local' {
+  return isSupabaseConfigured ? 'supabase' : 'local';
+}
+
+export function readLocalBookings(): BookingData[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const value = JSON.parse(window.localStorage.getItem(BOOKINGS_KEY) ?? '[]');
+    return Array.isArray(value) ? (value as BookingData[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeLocalBookings(bookings: BookingData[], dispatchChange = true): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(BOOKINGS_KEY, JSON.stringify(bookings));
+  if (dispatchChange) {
+    window.dispatchEvent(new CustomEvent('life-market:bookings-change'));
+  }
+}
+
+function readLocalRecords<T>(key: string): T[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const value = JSON.parse(window.localStorage.getItem(key) ?? '[]');
+    return Array.isArray(value) ? value as T[] : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalRecords<T>(key: string, records: T[]): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(key, JSON.stringify(records));
+}
+
+function clearConfirmedConflicts(userId: string, bookings: BookingData[]): void {
+  const confirmed = new Set(bookings.filter((booking) => booking.status === 'Confirmed')
+    .map((booking) => `${userId}:${booking.code}`));
+  if (confirmed.size === 0) return;
+  const conflicts = readLocalRecords<string>(BOOKING_CONFLICTS_KEY);
+  const remaining = conflicts.filter((key) => !confirmed.has(key));
+  if (remaining.length !== conflicts.length) writeLocalRecords(BOOKING_CONFLICTS_KEY, remaining);
+}
+
+async function authenticatedContext() {
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session) return null;
+  return { supabase, userId: data.session.user.id };
+}
+
+function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
+  const rawId = typeof row.id === 'string' ? row.id.trim() : '';
+  const createdAt = String(row.created_at ?? new Date().toISOString());
+  const id = rawId || `booking-legacy-${String(row.created_at ?? 'record')}-${index}`;
+  const rawCode = typeof row.code === 'string' ? row.code.trim() : '';
+  const selectedPackage = (row.selected_package ?? {}) as Record<string, unknown>;
+  const checklist = (row.checklist_state ?? {}) as {
+    preChecklist?: BookingData['preChecklist'];
+    postChecklist?: BookingData['postChecklist'];
+    serviceProof?: ServiceProof;
+  };
+  const statusMap: Record<string, BookingData['status']> = {
+    pending: 'Pending Pro Confirmation',
+    confirmed: 'Confirmed',
+    completed: 'Completed',
+    cancelled: 'Cancelled',
+  };
+
+  return {
+    id,
+    code: rawCode || `LM-2026-${id}`,
+    providerId: String(row.provider_id ?? ''),
+    providerName: String(row.provider_name ?? 'Life Market Pro'),
+    businessName: String(row.provider_name ?? ''),
+    customerId: row.customer_id ? String(row.customer_id) : undefined,
+    customerName: row.customer_name ? String(row.customer_name) : undefined,
+    customerEmail: row.customer_email ? String(row.customer_email) : undefined,
+    customerAddress: row.customer_address ? String(row.customer_address) : undefined,
+    customerCity: row.customer_city ? String(row.customer_city) : undefined,
+    customerZip: row.customer_zip ? String(row.customer_zip) : undefined,
+    savedAddressId: row.saved_address_id ? String(row.saved_address_id) : undefined,
+    customerRating: typeof row.customer_rating === 'number'
+      ? row.customer_rating
+      : undefined,
+    customerReview: row.customer_review ? String(row.customer_review) : undefined,
+    baseAmount: Number(row.base_amount ?? 0),
+    addOnsAmount: Number(row.addons_amount ?? 0),
+    platformFee: Number(row.platform_fee ?? 0),
+    protectionFee: Number(row.protection_fee ?? 0),
+    proPayout: Number(row.pro_payout ?? 0),
+    commissionRate: row.applied_commission_rate == null ? undefined : Number(row.applied_commission_rate),
+    commissionAmount: row.commission_amount == null ? undefined : Number(row.commission_amount),
+    proPayoutAmount: row.pro_payout_amount == null ? undefined : Number(row.pro_payout_amount),
+    paymentMode: row.payment_mode === 'stripe' || row.payment_mode === 'stripe_test' || row.payment_mode === 'preview' ? row.payment_mode : undefined,
+    paymentStatus: typeof row.payment_status === 'string'
+      ? row.payment_status as PaymentStatus
+      : 'pending',
+    cancelledAt: row.cancelled_at ? String(row.cancelled_at) : undefined,
+    cancelledBy: row.cancelled_by ? String(row.cancelled_by) : undefined,
+    cancellationFee: Number(row.cancellation_fee ?? 0),
+    refundedAt: row.refunded_at ? String(row.refunded_at) : undefined,
+    cslbLicenseNumber: row.cslb_license_number
+      ? String(row.cslb_license_number)
+      : undefined,
+    category: String(row.category ?? ''),
+    date: String(row.preferred_date ?? row.service_date ?? ''),
+    timeSlot: String(row.preferred_time_slot ?? 'morning'),
+    alternateDate: String(row.alternate_date ?? ''),
+    alternateTimeSlot: String(row.alternate_time_slot ?? ''),
+    hours: Number((selectedPackage.hours as number) ?? 2),
+    addOns: Array.isArray(row.add_ons)
+      ? (row.add_ons as unknown[]).map((item) => String(item))
+      : [],
+    totalAmount: Number(row.total_amount ?? 0),
+    status: statusMap[String(row.status)] ?? 'Pending Pro Confirmation',
+    createdAt,
+    messages: [],
+    acceptedDate: row.accepted_date ? String(row.accepted_date) : undefined,
+    acceptedTimeSlot: row.accepted_time_slot
+      ? String(row.accepted_time_slot)
+      : undefined,
+    preChecklist: checklist.preChecklist ?? [],
+    postChecklist: checklist.postChecklist ?? [],
+    serviceProof: checklist.serviceProof ?? {},
+    cslbNoticeAcknowledged: Boolean(row.cslb_notice_acknowledged),
+    legalAcceptedAt: row.legal_accepted_at ? String(row.legal_accepted_at) : undefined,
+    legalVersion: row.legal_version ? String(row.legal_version) : undefined,
+  };
+}
+
+export async function loadBookings(): Promise<DataServiceResult<BookingData[]>> {
+  const context = await authenticatedContext();
+  if (!context) {
+    return { ok: true, data: readLocalBookings(), mode: 'local' };
+  }
+  const active = bookingLoads.get(context.userId);
+  if (active) return active;
+  const pending = loadAuthenticatedBookings(context);
+  bookingLoads.set(context.userId, pending);
+  try {
+    return await pending;
+  } finally {
+    if (bookingLoads.get(context.userId) === pending) bookingLoads.delete(context.userId);
+  }
+}
+
+async function loadAuthenticatedBookings(
+  context: NonNullable<Awaited<ReturnType<typeof authenticatedContext>>>
+): Promise<DataServiceResult<BookingData[]>> {
+  const { data: customerBookings, error: customerError } = await context.supabase
+    .from('bookings')
+    .select('*')
+    .eq('customer_id', context.userId)
+    .order('created_at', { ascending: false });
+
+  if (customerError) {
+    return { ok: false, data: readLocalBookings(), error: customerError.message, mode: 'local' };
+  }
+
+  const { data: ownPros, error: prosError } = await context.supabase
+    .from('pros')
+    .select('id')
+    .eq('user_id', context.userId);
+  if (prosError) {
+    return { ok: false, data: readLocalBookings(), error: prosError.message, mode: 'local' };
+  }
+
+  const proIds = (ownPros ?? []).map((pro) => String(pro.id));
+  let proBookings: Array<NonNullable<typeof customerBookings>[number]> = [];
+  if (proIds.length > 0) {
+    const { data, error } = await context.supabase
+      .from('bookings')
+      .select('*')
+      .in('provider_id', proIds)
+      .order('created_at', { ascending: false });
+    if (error) {
+      return { ok: false, data: readLocalBookings(), error: error.message, mode: 'local' };
+    }
+    proBookings = data ?? [];
+  }
+
+  const rowsById = new Map<string, NonNullable<typeof customerBookings>[number]>();
+  for (const row of [...(customerBookings ?? []), ...proBookings]) {
+    rowsById.set(String(row.id), row);
+  }
+  const bookings = [...rowsById.values()].map((row, index) =>
+    toLocalRow(row as unknown as Record<string, unknown>, index)
+  );
+  for (const booking of bookings) {
+    const { data: messages, error: messagesError } = await context.supabase
+      .from('messages')
+      .select('body, content, sender_role, attachments, created_at, id, has_masked_contact')
+      .eq('booking_id', booking.id ?? '')
+      .order('created_at', { ascending: true });
+    if (messagesError) {
+      return {
+        ok: false,
+        data: readLocalBookings(),
+        error: messagesError.message,
+        mode: 'local',
+      };
+    }
+    if (messages) {
+      booking.messages = messages.map((row) => {
+        const safeText = maskContactDetails(String(row.body ?? row.content ?? ''));
+        return {
+          id: String(row.id),
+          sender: row.sender_role === 'pro' ? 'pro' : 'customer',
+          text: safeText.value,
+          attachments: Array.isArray(row.attachments)
+            ? row.attachments as ImageAttachment[]
+            : [],
+          createdAt: String(row.created_at ?? ''),
+          hasMaskedContact: Boolean(row.has_masked_contact) || safeText.wasFiltered,
+        };
+      });
+    }
+  }
+  clearConfirmedConflicts(context.userId, bookings);
+  return { ok: true, data: bookings, mode: 'supabase' };
+}
+
+export async function saveBooking(
+  booking: BookingData,
+  dispatchChange = true
+): Promise<DataServiceResult<BookingData>> {
+  const saveLocally = () => {
+    const current = readLocalBookings();
+    writeLocalBookings(
+      [booking, ...current.filter((item) => item.code !== booking.code)],
+      dispatchChange
+    );
+  };
+  if (typeof booking.totalAmount !== 'number' || !Number.isFinite(booking.totalAmount) || booking.totalAmount < 0) {
+    return { ok: false, error: 'Booking total must be a valid non-negative number.', mode: 'local' };
+  }
+  if (!booking.providerId || booking.providerId.startsWith('sample-')) {
+    saveLocally();
+    return { ok: true, mode: 'local' };
+  }
+  const context = await authenticatedContext();
+  if (!context) {
+    saveLocally();
+    return { ok: true, mode: 'local' };
+  }
+  const serviceDate = booking.date || booking.acceptedDate || booking.alternateDate;
+  if (!serviceDate) {
+    saveLocally();
+    return {
+      ok: false,
+      error: 'A service date is required before this booking can sync.',
+      mode: 'local',
+    };
+  }
+  const supabase = context.supabase;
+  const conflictKey = `${context.userId}:${booking.code}`;
+  const setConflictSuppressed = (suppressed: boolean) => {
+    const conflicts = readLocalRecords<string>(BOOKING_CONFLICTS_KEY)
+      .filter((key) => key !== conflictKey);
+    if (suppressed) conflicts.push(conflictKey);
+    writeLocalRecords(BOOKING_CONFLICTS_KEY, conflicts);
+  };
+  const reconcileBooking = (row: Record<string, unknown>) => {
+    const remote = { ...toLocalRow(row, 0), messages: booking.messages };
+    setConflictSuppressed(false);
+    writeLocalBookings(
+      [remote, ...readLocalBookings().filter((item) => item.code !== booking.code)],
+      false
+    );
+    if (dispatchChange && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
+        detail: { reconciledBookings: [remote] },
+      }));
+    }
+    return { ok: true, conflict: false, error: undefined, data: remote, mode: 'supabase' as const };
+  };
+  const removeConflictingBooking = () => {
+    writeLocalBookings(readLocalBookings().filter((item) => item.code !== booking.code), false);
+    if (dispatchChange && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
+        detail: { removedBookingCodes: [booking.code] },
+      }));
+    }
+    return { ok: false, conflict: true, error: SLOT_CONFLICT_MESSAGE, mode: 'supabase' as const };
+  };
+  async function resolveConflict(acceptPending = false) {
+    setConflictSuppressed(true);
+    const { data, error } = await supabase.from('bookings')
+      .select('*')
+      .eq('code', booking.code)
+      .maybeSingle();
+    if (error) {
+      return { ok: false, error: `Could not verify booking ${booking.code}: ${error.message}`, mode: 'supabase' as const };
+    }
+    if (data?.status === 'confirmed' ||
+        (acceptPending && data?.status === 'pending' && booking.status === 'Pending Pro Confirmation')) {
+      return reconcileBooking(data);
+    }
+    return removeConflictingBooking();
+  }
+
+  const statusMap: Record<BookingData['status'], string> = {
+    'Pending Pro Confirmation': 'pending',
+    Confirmed: 'confirmed',
+    Completed: 'completed',
+    Cancelled: 'cancelled',
+  };
+  const mutableFields = {
+    ...(booking.customerName !== undefined ? { customer_name: booking.customerName.trim() || null } : {}),
+    ...(booking.customerEmail !== undefined ? { customer_email: booking.customerEmail.trim() || null } : {}),
+    customer_address: booking.customerAddress ?? null,
+    customer_city: booking.customerCity ?? null,
+    customer_zip: booking.customerZip ?? null,
+    saved_address_id: booking.savedAddressId ?? null,
+    customer_rating: booking.customerRating ?? null,
+    customer_review: booking.customerReview ?? null,
+    service_date: serviceDate,
+    preferred_date: booking.date || null,
+    preferred_time_slot: booking.timeSlot,
+    alternate_date: booking.alternateDate || null,
+    alternate_time_slot: booking.alternateTimeSlot || null,
+    accepted_date: booking.acceptedDate || null,
+    accepted_time_slot: booking.acceptedTimeSlot || null,
+    status: statusMap[booking.status],
+    cslb_notice_acknowledged: Boolean(booking.cslbNoticeAcknowledged),
+    checklist_state: {
+      preChecklist: booking.preChecklist,
+      postChecklist: booking.postChecklist,
+      serviceProof: booking.serviceProof ?? {},
+    },
+  };
+  const insertFields = {
+    code: booking.code,
+    customer_id: booking.customerId ?? context.userId,
+    provider_name: booking.providerName,
+    provider_id: booking.providerId,
+    category: booking.category,
+    selected_package: { hours: booking.hours },
+    add_ons: booking.addOns,
+    total_amount: booking.totalAmount,
+    base_amount: booking.baseAmount ?? 0,
+    addons_amount: booking.addOnsAmount ?? 0,
+    platform_fee: booking.platformFee ?? 0,
+    protection_fee: booking.protectionFee ?? 0,
+    pro_payout: booking.proPayout ?? 0,
+    applied_commission_rate: booking.commissionRate ?? null,
+    commission_amount: booking.commissionAmount ?? null,
+    pro_payout_amount: booking.proPayoutAmount ?? null,
+    payment_mode: booking.paymentMode ?? null,
+    payment_status: booking.paymentStatus ?? 'pending',
+    cslb_license_number: booking.cslbLicenseNumber ?? null,
+    requires_cslb: booking.totalAmount >= 1000,
+    legal_accepted_at: booking.legalAcceptedAt ?? null,
+    legal_version: booking.legalVersion ?? null,
+    ...mutableFields,
+  };
+
+  async function updateExistingBooking() {
+    const { data, error, status } = await supabase
+      .from('bookings')
+      .update(mutableFields)
+      .eq('code', booking.code)
+      .select('id')
+      .maybeSingle();
+    return {
+      ok: !error && Boolean(data),
+      conflict: Boolean(error && (isSlotConflict(error) || error.code === '23505' || status === 409)),
+      error: error?.message ?? (!data ? 'Booking is not available to this account.' : undefined),
+    };
+  }
+
+  async function saveRemoteBooking(): Promise<DataServiceResult<BookingData>> {
+    const { data: existing, error: lookupError } = await supabase
+      .from('bookings')
+      .select('*')
+      .eq('code', booking.code)
+      .maybeSingle();
+    if (lookupError) {
+      saveLocally();
+      return { ok: false, error: lookupError.message, mode: 'local' };
+    }
+
+    if (existing) {
+      if (existing.status === 'confirmed' && booking.status === 'Pending Pro Confirmation') {
+        return reconcileBooking(existing);
+      }
+      const result = await updateExistingBooking();
+      if (!result.ok) {
+        if (result.conflict) return resolveConflict();
+        saveLocally();
+        return { ok: false, error: result.error, mode: 'local' };
+      }
+    } else {
+      if (readLocalRecords<string>(BOOKING_CONFLICTS_KEY).includes(conflictKey)) {
+        return removeConflictingBooking();
+      }
+      const slotDate = booking.acceptedDate || booking.date;
+      const slot = booking.acceptedTimeSlot || booking.timeSlot;
+      const activeSlot = Boolean(slotDate && slot &&
+        (booking.status === 'Pending Pro Confirmation' || booking.status === 'Confirmed'));
+      const slotKey = activeSlot ? JSON.stringify([booking.providerId, slotDate, slot]) : '';
+      while (slotKey && bookingSlots.has(slotKey)) await bookingSlots.get(slotKey);
+      let releaseSlot: (() => void) | undefined;
+      const pendingSlot = slotKey ? new Promise<void>((resolve) => { releaseSlot = resolve; }) : undefined;
+      if (slotKey && pendingSlot) bookingSlots.set(slotKey, pendingSlot);
+      try {
+        if (activeSlot) {
+          const { data: booked, error: availabilityError } = await supabase.rpc('get_pro_booked_slots', {
+            p_pro_id: booking.providerId,
+            p_from: slotDate,
+            p_to: slotDate,
+          });
+          if (availabilityError) {
+            saveLocally();
+            return { ok: false, error: `Could not check booking availability: ${availabilityError.message}`, mode: 'local' };
+          }
+          if ((booked ?? []).some((item: { booked_date: string; time_slot: string }) =>
+            item.booked_date === slotDate && item.time_slot === slot)) {
+            return resolveConflict(true);
+          }
+        }
+        const { error, status } = await supabase.from('bookings').insert(insertFields);
+        if (error) {
+          if (error.code === 'LM001') return { ok: false, error: error.message, mode: 'supabase' };
+          if (isSlotConflict(error) || error.code === '23505' || status === 409) {
+            return resolveConflict(true);
+          }
+          saveLocally();
+          return { ok: false, error: error.message, mode: 'local' };
+        }
+      } finally {
+        if (slotKey && bookingSlots.get(slotKey) === pendingSlot) bookingSlots.delete(slotKey);
+        releaseSlot?.();
+      }
+    }
+
+    setConflictSuppressed(false);
+    saveLocally();
+    return { ok: true, mode: 'supabase' };
+  }
+
+  while (bookingSaves.has(conflictKey)) {
+    const previous = await bookingSaves.get(conflictKey);
+    if (previous && !previous.ok) return previous;
+  }
+  const pending = saveRemoteBooking();
+  bookingSaves.set(conflictKey, pending);
+  try {
+    return await pending;
+  } finally {
+    if (bookingSaves.get(conflictKey) === pending) bookingSaves.delete(conflictKey);
+  }
+}
+
+export async function sendMessage(
+  bookingCode: string,
+  role: 'customer' | 'pro',
+  content: string,
+  hasMaskedContact: boolean,
+  attachments: ImageAttachment[] = [],
+  messageId?: string
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (!context) return { ok: true, mode: 'local' };
+
+  const { data: booking, error: bookingError } = await context.supabase
+    .from('bookings')
+    .select('id')
+    .eq('code', bookingCode)
+    .maybeSingle();
+  if (bookingError) {
+    return { ok: false, error: bookingError.message, mode: 'local' };
+  }
+  if (!booking) return { ok: false, error: 'Booking not found.', mode: 'local' };
+
+  const safeText = maskContactDetails(content);
+  const row: Record<string, unknown> = {
+    booking_id: booking.id,
+    sender_id: context.userId,
+    sender_role: role,
+    body: safeText.value,
+    content: safeText.value,
+    has_masked_contact: hasMaskedContact || safeText.wasFiltered,
+    attachments,
+  };
+  if (messageId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(messageId)) {
+    row.id = messageId;
+  }
+
+  const { error } = await context.supabase.from('messages').insert(row);
+  return error
+    ? { ok: false, error: error.message, mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
+
+export function subscribeToBookingMessages(
+  onMessage: (message: RemoteBookingMessage) => void,
+  onError: (message: string) => void
+): () => void {
+  const supabase = getSupabaseClient();
+  if (!supabase) return () => {};
+  const client = supabase;
+
+  let channel: RealtimeChannel | null = null;
+  let generation = 0;
+  let disposed = false;
+
+  function removeChannel() {
+    const previousChannel = channel;
+    channel = null;
+    if (previousChannel) void client.removeChannel(previousChannel);
+  }
+
+  function connect(session: Session | null) {
+    const currentGeneration = ++generation;
+    removeChannel();
+    if (!session || disposed) return;
+
+    channel = client
+      .channel(`life-market-messages-${session.user.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages' },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          const bookingId = String(row.booking_id ?? '');
+          if (!bookingId) return;
+
+          void client
+            .from('bookings')
+            .select('code')
+            .eq('id', bookingId)
+            .maybeSingle()
+            .then(({ data, error }) => {
+              if (disposed || currentGeneration !== generation) return;
+              if (error) {
+                onError(`Could not load a new message's booking: ${error.message}`);
+                return;
+              }
+              if (!data) return;
+
+              const safeText = maskContactDetails(
+                String(row.body ?? row.content ?? '')
+              );
+              onMessage({
+                id: String(row.id),
+                bookingCode: String(data.code),
+                sender: row.sender_role === 'pro' ? 'pro' : 'customer',
+                text: safeText.value,
+                attachments: Array.isArray(row.attachments)
+                  ? row.attachments as ImageAttachment[]
+                  : [],
+                createdAt: String(row.created_at ?? new Date().toISOString()),
+                hasMaskedContact:
+                  Boolean(row.has_masked_contact) || safeText.wasFiltered,
+              });
+            });
+        }
+      )
+      .subscribe((status, error) => {
+        if (disposed || currentGeneration !== generation) return;
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          onError(error?.message ?? 'The live message connection was interrupted.');
+        }
+      });
+  }
+
+  const { data: authData } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+      window.setTimeout(() => connect(session), 0);
+    }
+  });
+  void supabase.auth.getSession().then(({ data, error }) => {
+    if (error) {
+      onError(`Could not check your live message session: ${error.message}`);
+      return;
+    }
+    connect(data.session);
+  });
+
+  return () => {
+    disposed = true;
+    generation += 1;
+    authData.subscription.unsubscribe();
+    removeChannel();
+  };
+}
+
+export async function loadCustomerReviews(): Promise<DataServiceResult<CustomerReviewData[]>> {
+  const context = await authenticatedContext();
+  if (!context) {
+    return { ok: true, data: readLocalRecords<CustomerReviewData>(REVIEWS_KEY), mode: 'local' };
+  }
+
+  const { data, error } = await context.supabase
+    .from('reviews')
+    .select('id, booking_code, provider_id, reviewer_name, rating, service, comment, created_at')
+    .order('created_at', { ascending: false });
+  if (error) {
+    return {
+      ok: false,
+      data: readLocalRecords<CustomerReviewData>(REVIEWS_KEY),
+      error: error.message,
+      mode: 'local',
+    };
+  }
+  const reviews = (data ?? []).map((row) => ({
+    id: String(row.id),
+    providerId: String(row.provider_id),
+    bookingCode: String(row.booking_code),
+    name: String(row.reviewer_name),
+    rating: Number(row.rating),
+    date: new Date(String(row.created_at)).toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+    }),
+    service: String(row.service),
+    text: String(row.comment),
+  }));
+  return { ok: true, data: reviews, mode: 'supabase' };
+}
+
+export async function saveCustomerReview(
+  review: CustomerReviewData
+): Promise<DataServiceResult> {
+  const localReviews = readLocalRecords<CustomerReviewData>(REVIEWS_KEY);
+  writeLocalRecords(REVIEWS_KEY, [
+    review,
+    ...localReviews.filter((item) => item.bookingCode !== review.bookingCode),
+  ]);
+  const context = await authenticatedContext();
+  if (!context) return { ok: true, mode: 'local' };
+
+  const { data: booking, error: bookingError } = await context.supabase
+    .from('bookings')
+    .select('id')
+    .eq('code', review.bookingCode)
+    .maybeSingle();
+  if (bookingError) {
+    return { ok: false, error: bookingError.message, mode: 'local' };
+  }
+  if (!booking) {
+    return { ok: false, error: 'The completed booking is not available in Supabase.', mode: 'local' };
+  }
+
+  const { error } = await context.supabase.from('reviews').upsert({
+    id: review.id,
+    booking_id: booking.id,
+    booking_code: review.bookingCode,
+    customer_id: context.userId,
+    provider_id: review.providerId,
+    reviewer_name: review.name,
+    rating: review.rating,
+    service: review.service,
+    comment: review.text,
+  }, { onConflict: 'booking_id' });
+  return error
+    ? { ok: false, error: error.message, mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
+
+export async function loadSavedAddresses(userId: string): Promise<DataServiceResult<SavedAddressData[]>> {
+  const context = await authenticatedContext();
+  if (!context || context.userId !== userId) return { ok: false, error: 'Your sign-in session changed.', mode: 'local' };
+
+  const { data, error } = await context.supabase
+    .from('saved_addresses')
+    .select('id, label, street, city, zip, is_default')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true });
+  if (error) {
+    return {
+      ok: false,
+      error: error.message,
+      mode: 'local',
+    };
+  }
+  return {
+    ok: true,
+    data: (data ?? []).map((row) => ({
+      id: String(row.id),
+      label: String(row.label),
+      street: String(row.street),
+      city: String(row.city),
+      zip: String(row.zip),
+      isDefault: Boolean(row.is_default),
+    })),
+    mode: 'supabase',
+  };
+}
+
+export async function saveSavedAddress(
+  address: SavedAddressData,
+  userId: string
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (!context || context.userId !== userId) return { ok: false, error: 'Your sign-in session changed.', mode: 'local' };
+
+  const { error } = await context.supabase.from('saved_addresses').upsert(
+    {
+      id: address.id,
+      user_id: context.userId,
+      label: address.label,
+      street: address.street,
+      city: address.city,
+      zip: address.zip,
+      is_default: address.isDefault,
+    }
+  );
+  return error
+    ? { ok: false, error: error.message, mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
+
+export async function setRemoteDefaultSavedAddress(
+  addressId: string,
+  userId: string
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (!context || context.userId !== userId) return { ok: false, error: 'Your sign-in session changed.', mode: 'local' };
+
+  const { data: address, error: lookupError } = await context.supabase
+    .from('saved_addresses')
+    .select('id')
+    .eq('id', addressId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (lookupError) return { ok: false, error: lookupError.message, mode: 'local' };
+  if (!address) return { ok: false, error: 'The saved address was not found.', mode: 'supabase' };
+
+  const { error: clearError } = await context.supabase
+    .from('saved_addresses')
+    .update({ is_default: false })
+    .eq('user_id', context.userId);
+  if (clearError) return { ok: false, error: clearError.message, mode: 'local' };
+
+  const { error } = await context.supabase
+    .from('saved_addresses')
+    .update({ is_default: true })
+    .eq('id', addressId)
+    .eq('user_id', context.userId);
+  return error
+    ? { ok: false, error: error.message, mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
+
+export async function deleteRemoteSavedAddress(
+  addressId: string,
+  userId: string
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (!context || context.userId !== userId) return { ok: false, error: 'Your sign-in session changed.', mode: 'local' };
+
+  const { error } = await context.supabase
+    .from('saved_addresses')
+    .delete()
+    .eq('id', addressId)
+    .eq('user_id', context.userId);
+  return error
+    ? { ok: false, error: error.message, mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
+
+export async function loadNotifications(userId: string): Promise<DataServiceResult<LifeMarketNotification[]>> {
+  const context = await authenticatedContext();
+  if (!context || context.userId !== userId) return { ok: false, error: 'Your sign-in session changed.', mode: 'local' };
+
+  const { data, error } = await context.supabase
+    .from('notifications')
+    .select('id, type, title, body, metadata, read_at, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) {
+    return {
+      ok: false,
+      error: error.message,
+      mode: 'local',
+    };
+  }
+  return {
+    ok: true,
+    data: (data ?? []).map((row) => ({
+      id: String(row.id),
+      type: String(row.type),
+      title: String(row.title),
+      body: String(row.body),
+      metadata: row.metadata && typeof row.metadata === 'object'
+        ? row.metadata as Record<string, unknown>
+        : {},
+      createdAt: String(row.created_at),
+      readAt: row.read_at ? String(row.read_at) : undefined,
+    })),
+    mode: 'supabase',
+  };
+}
+
+export async function saveNotification(
+  notification: LifeMarketNotification,
+  userId: string
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (!context || context.userId !== userId) return { ok: false, error: 'Your sign-in session changed.', mode: 'local' };
+
+  const { error } = await context.supabase.from('notifications').upsert({
+    id: notification.id,
+    user_id: context.userId,
+    type: notification.type,
+    title: notification.title,
+    body: notification.body,
+    metadata: notification.metadata,
+    read_at: notification.readAt ?? null,
+  });
+  return error
+    ? { ok: false, error: error.message, mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
+
+export async function markRemoteNotificationsRead(userId: string): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (!context || context.userId !== userId) return { ok: false, error: 'Your sign-in session changed.', mode: 'local' };
+
+  const { error } = await context.supabase
+    .from('notifications')
+    .update({ read_at: new Date().toISOString() })
+    .eq('user_id', context.userId)
+    .is('read_at', null);
+  return error
+    ? { ok: false, error: error.message, mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
+
+export async function markRemoteNotificationRead(
+  notificationId: string,
+  userId: string,
+  readAt: string,
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (!context || context.userId !== userId) return { ok: false, error: 'Your sign-in session changed.', mode: 'local' };
+
+  const { error } = await context.supabase
+    .from('notifications')
+    .update({ read_at: readAt })
+    .eq('user_id', context.userId)
+    .eq('id', notificationId)
+    .is('read_at', null);
+  return error
+    ? { ok: false, error: error.message, mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
+
+export async function deleteRemoteReadNotifications(
+  notificationIds: string[],
+  userId: string,
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (!context || context.userId !== userId) return { ok: false, error: 'Your sign-in session changed.', mode: 'local' };
+  if (notificationIds.length === 0) return { ok: true, mode: 'supabase' };
+
+  const { error } = await context.supabase
+    .from('notifications')
+    .delete()
+    .eq('user_id', context.userId)
+    .in('id', notificationIds)
+    .not('read_at', 'is', null);
+  return error
+    ? { ok: false, error: error.message, mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
+
+interface LocalAvailabilityStore {
+  blocked: BlockedDate[];
+  workingWeekdays: number[];
+}
+
+const availabilityKey = (proId: string) => `life-market-availability:${proId}`;
+
+function readLocalAvailability(proId: string): LocalAvailabilityStore {
+  if (typeof window === 'undefined') return { blocked: [], workingWeekdays: ALL_WEEKDAYS };
+  try {
+    const value = JSON.parse(window.localStorage.getItem(availabilityKey(proId)) ?? '{}') as Partial<LocalAvailabilityStore>;
+    return {
+      blocked: Array.isArray(value.blocked) ? value.blocked : [],
+      workingWeekdays: Array.isArray(value.workingWeekdays) ? value.workingWeekdays : ALL_WEEKDAYS,
+    };
+  } catch {
+    return { blocked: [], workingWeekdays: ALL_WEEKDAYS };
+  }
+}
+
+function writeLocalAvailability(proId: string, store: LocalAvailabilityStore): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(availabilityKey(proId), JSON.stringify(store));
+  window.dispatchEvent(new CustomEvent('life-market:availability-change'));
+}
+
+// Sample and signed-out demo Pros keep their availability in this browser only.
+function usesLocalAvailability(proId: string, context: unknown): boolean {
+  return proId.startsWith('sample-') || !context;
+}
+
+export async function loadProAvailability(
+  proId: string,
+  from: string,
+  to: string
+): Promise<ProAvailability> {
+  const local = readLocalAvailability(proId);
+  const supabase = getSupabaseClient();
+  if (proId.startsWith('sample-') || !supabase) {
+    return { booked: [], blocked: local.blocked, workingWeekdays: local.workingWeekdays };
+  }
+  const [booked, blocked, settings] = await Promise.all([
+    supabase.rpc('get_pro_booked_slots', { p_pro_id: proId, p_from: from, p_to: to }),
+    supabase.from('pro_blocked_dates').select('id, blocked_date, time_slot').eq('pro_id', proId)
+      .gte('blocked_date', from).lte('blocked_date', to),
+    supabase.from('pro_availability_settings').select('working_weekdays').eq('pro_id', proId).maybeSingle(),
+  ]);
+  const weekdays = settings.data?.working_weekdays;
+  return {
+    booked: booked.error
+      ? []
+      : ((booked.data ?? []) as Array<{ booked_date: string; time_slot: string }>).map((row) => ({
+          date: String(row.booked_date),
+          slot: String(row.time_slot),
+        })),
+    blocked: blocked.error
+      ? []
+      : ((blocked.data ?? []) as Array<{ id: string; blocked_date: string; time_slot: string | null }>).map((row) => ({
+          id: row.id,
+          date: String(row.blocked_date),
+          slot: row.time_slot,
+        })),
+    workingWeekdays: Array.isArray(weekdays) ? weekdays.map(Number) : ALL_WEEKDAYS,
+  };
+}
+
+export async function saveProBlockedDate(
+  proId: string,
+  date: string,
+  slot: string | null
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (usesLocalAvailability(proId, context) || !context) {
+    const store = readLocalAvailability(proId);
+    if (!store.blocked.some((item) => item.date === date && item.slot === slot)) {
+      writeLocalAvailability(proId, { ...store, blocked: [...store.blocked, { date, slot }] });
+    }
+    return { ok: true, mode: 'local' };
+  }
+  const { error } = await context.supabase.from('pro_blocked_dates').insert({
+    pro_id: proId,
+    blocked_date: date,
+    time_slot: slot,
+  });
+  if (error && error.code !== '23505') return { ok: false, error: error.message, mode: 'supabase' };
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('life-market:availability-change'));
+  return { ok: true, mode: 'supabase' };
+}
+
+export async function removeProBlockedDate(
+  proId: string,
+  blocked: BlockedDate
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (usesLocalAvailability(proId, context) || !context) {
+    const store = readLocalAvailability(proId);
+    writeLocalAvailability(proId, {
+      ...store,
+      blocked: store.blocked.filter((item) => !(item.date === blocked.date && item.slot === blocked.slot)),
+    });
+    return { ok: true, mode: 'local' };
+  }
+  if (!blocked.id) return { ok: false, error: 'This blocked date is missing its ID.', mode: 'supabase' };
+  const { error } = await context.supabase.from('pro_blocked_dates').delete().eq('id', blocked.id);
+  if (error) return { ok: false, error: error.message, mode: 'supabase' };
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('life-market:availability-change'));
+  return { ok: true, mode: 'supabase' };
+}
+
+export async function saveProWorkingWeekdays(
+  proId: string,
+  weekdays: number[]
+): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (usesLocalAvailability(proId, context) || !context) {
+    writeLocalAvailability(proId, { ...readLocalAvailability(proId), workingWeekdays: weekdays });
+    return { ok: true, mode: 'local' };
+  }
+  const { error } = await context.supabase.from('pro_availability_settings').upsert({
+    pro_id: proId,
+    working_weekdays: weekdays,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) return { ok: false, error: error.message, mode: 'supabase' };
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('life-market:availability-change'));
+  return { ok: true, mode: 'supabase' };
+}
+
+export async function syncLocalCustomerData(): Promise<DataServiceResult> {
+  const context = await authenticatedContext();
+  if (!context) return { ok: true, mode: 'local' };
+
+  const active = customerDataSyncs.get(context.userId);
+  if (active) return active;
+  const pending = syncCustomerData(context);
+  customerDataSyncs.set(context.userId, pending);
+  try {
+    return await pending;
+  } finally {
+    if (customerDataSyncs.get(context.userId) === pending) customerDataSyncs.delete(context.userId);
+  }
+}
+
+async function syncCustomerData(
+  context: NonNullable<Awaited<ReturnType<typeof authenticatedContext>>>
+): Promise<DataServiceResult> {
+  const errors: string[] = [];
+  const suppressed = new Set(readLocalRecords<string>(BOOKING_CONFLICTS_KEY));
+  const localBookings = readLocalBookings().filter(
+    (booking) =>
+      !booking.providerId.startsWith('sample-') &&
+      (!booking.customerId || booking.customerId === context.userId)
+  );
+  const removedBookingCodes: string[] = [];
+  const reconciledBookings: BookingData[] = [];
+  for (const booking of localBookings) {
+    if (suppressed.has(`${context.userId}:${booking.code}`) ||
+        readLocalRecords<string>(BOOKING_CONFLICTS_KEY).includes(`${context.userId}:${booking.code}`)) {
+      const { data, error } = await context.supabase.from('bookings').select('*')
+        .eq('code', booking.code).maybeSingle();
+      if (error) {
+        errors.push(`Booking ${booking.code}: Could not verify booking: ${error.message}`);
+      } else if (data?.status === 'confirmed') {
+        const remote = { ...toLocalRow(data, 0), messages: booking.messages };
+        clearConfirmedConflicts(context.userId, [remote]);
+        writeLocalBookings([remote, ...readLocalBookings().filter((item) => item.code !== booking.code)], false);
+        reconciledBookings.push(remote);
+      }
+      continue;
+    }
+    const result = await saveBooking(booking, false);
+    if (result.conflict) removedBookingCodes.push(booking.code);
+    if (result.data) reconciledBookings.push(result.data);
+    if (!result.ok) errors.push(`Booking ${booking.code}: ${result.error ?? 'Unknown error'}`);
+  }
+  if (localBookings.length > 0 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
+      detail: { removedBookingCodes, reconciledBookings },
+    }));
+  }
+
+  const completedCodes = new Set(
+    localBookings
+      .filter((booking) => booking.status === 'Completed')
+      .map((booking) => booking.code)
+  );
+  for (const review of readLocalRecords<CustomerReviewData>(REVIEWS_KEY)) {
+    if (!completedCodes.has(review.bookingCode) || review.providerId.startsWith('sample-')) continue;
+    const result = await saveCustomerReview(review);
+    if (!result.ok) errors.push(`Review ${review.bookingCode}: ${result.error ?? 'Unknown error'}`);
+  }
+
+  return errors.length > 0
+    ? { ok: false, error: errors.join(' '), mode: 'local' }
+    : { ok: true, mode: 'supabase' };
+}
