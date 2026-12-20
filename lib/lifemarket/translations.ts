@@ -83,6 +83,7 @@ export const translations = [
   ['Categories', 'Categorías', '服务类别'],
   ['How it works', 'Cómo funciona', '服务流程'],
   ['My Bookings', 'Mis reservas', '我的预约'],
+  ['Disputes', 'Disputas', '争议'],
   ['Workspaces', 'Espacios de trabajo', '工作区'],
   ['For Pros / Pro Dashboard', 'Para profesionales / Panel profesional', '服务专家 / 专家工作台'],
   ['Become a Pro', 'Hazte profesional', '成为服务专家'],

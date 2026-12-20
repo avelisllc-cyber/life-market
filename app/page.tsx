@@ -4787,6 +4787,12 @@ export default function HomePage() {
                   <p className="text-2xl">📅</p>
                   <p className="mt-2 font-bold text-slate-800">{t("No bookings yet")}</p>
                   <p className="mt-1 text-sm text-slate-500">{t("Your confirmed and pending requests will appear here.")}</p>
+                  <a
+                    href="/disputes"
+                    className="mt-4 inline-block rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-900"
+                  >
+                    {t("Disputes")}
+                  </a>
                 </div>
               ) : (
                 myBookings.map((booking, index) => (
