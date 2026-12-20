@@ -1,14 +1,44 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearConfirmedBookingConflicts, findNotificationBooking, isCustomerBooking, isLegacyDemoBooking, SLOT_CONFLICT_MESSAGE, visibleBookingNotifications } from '../lib/lifemarket/booking-display.ts';
+import { clearResolvedBookingConflicts, findNotificationBooking, isConfirmedOrPaidBooking, isOwnPendingPaymentBooking, isResolvedBookingConflict, isCustomerBooking, isLegacyDemoBooking, SLOT_CONFLICT_MESSAGE, visibleBookingNotifications } from '../lib/lifemarket/booking-display.ts';
 
-test('only confirmed booking conflict entries are removed from account sync notices', () => {
+test('only the current customer’s pending payment or active hold resolves a conflict', () => {
+  const future = new Date(Date.now() + 60000).toISOString();
+  const past = new Date(Date.now() - 60000).toISOString();
+  assert.equal(isOwnPendingPaymentBooking({ status: 'pending_payment', customer_id: 'customer' }, 'customer'), true);
+  assert.equal(isOwnPendingPaymentBooking({ status: 'Pending Pro Confirmation', pendingPayment: true, customerId: 'customer' }, 'customer'), true);
+  assert.equal(isOwnPendingPaymentBooking({ status: 'pending', payment_status: 'pending', customer_id: 'customer', hold_expires_at: future }, 'customer'), true);
+  assert.equal(isOwnPendingPaymentBooking({ status: 'pending', payment_status: 'pending', customer_id: 'customer', hold_expires_at: past }, 'customer'), false);
+  assert.equal(isOwnPendingPaymentBooking({ status: 'cancelled', payment_status: 'pending', customer_id: 'customer', hold_expires_at: future }, 'customer'), false);
+  assert.equal(isOwnPendingPaymentBooking({ status: 'pending_payment', customer_id: 'other' }, 'customer'), false);
+  assert.equal(isOwnPendingPaymentBooking({ status: 'pending_payment', customer_id: 'customer' }, null), false);
+});
+
+test('confirmed or paid bookings are distinguished from pending or cancelled unpaid bookings', () => {
+  assert.equal(isConfirmedOrPaidBooking({ status: 'Confirmed' }), true);
+  assert.equal(isConfirmedOrPaidBooking({ status: 'confirmed' }), true);
+  assert.equal(isConfirmedOrPaidBooking({ status: 'pending', payment_status: 'paid' }), true);
+  assert.equal(isConfirmedOrPaidBooking({ status: 'Cancelled', paymentStatus: 'paid' }), true);
+  assert.equal(isConfirmedOrPaidBooking({ status: 'Cancelled', paymentStatus: 'pending' }), false);
+  assert.equal(isConfirmedOrPaidBooking({ status: 'pending_payment', payment_status: 'pending' }), false);
+});
+
+test('cancelled and refunded bookings resolve conflicts without changing confirmation semantics', () => {
+  for (const booking of [
+    { status: 'cancelled' }, { status: 'Cancelled' },
+    { payment_status: 'refunded' }, { paymentStatus: 'refunded' },
+    { status: 'confirmed' }, { paymentStatus: 'paid' },
+  ]) assert.equal(isResolvedBookingConflict(booking), true);
+  assert.equal(isResolvedBookingConflict({ status: 'pending', paymentStatus: 'pending' }), false);
+});
+
+test('only resolved booking conflict entries are removed from account sync notices', () => {
   const prefix = 'Some account data could not sync. Saved data remains available on this device. ';
   const conflict = `Booking LM-a: ${SLOT_CONFLICT_MESSAGE}`;
-  assert.equal(clearConfirmedBookingConflicts(prefix + conflict, ['LM-a']), '');
-  assert.equal(clearConfirmedBookingConflicts(prefix + conflict + ' Review LM-b: denied', ['LM-a']), prefix + 'Review LM-b: denied');
-  assert.equal(clearConfirmedBookingConflicts(prefix + conflict, ['LM-b']), prefix + conflict);
-  assert.equal(clearConfirmedBookingConflicts('Unrelated error', ['LM-a']), 'Unrelated error');
+  assert.equal(clearResolvedBookingConflicts(prefix + conflict, ['LM-a']), '');
+  assert.equal(clearResolvedBookingConflicts(prefix + conflict + ' Review LM-b: denied', ['LM-a']), prefix + 'Review LM-b: denied');
+  assert.equal(clearResolvedBookingConflicts(prefix + conflict, ['LM-b']), prefix + conflict);
+  assert.equal(clearResolvedBookingConflicts('Unrelated error', ['LM-a']), 'Unrelated error');
 });
 
 test('notification booking references resolve by ID or legacy code without picking a different booking', () => {

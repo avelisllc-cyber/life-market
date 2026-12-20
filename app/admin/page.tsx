@@ -5,14 +5,21 @@ import { getSupabaseClient } from '@/lib/supabase/client';
 import { useAdminAccess } from '../admin-access-provider';
 import { fetchCommissionSettings, invalidateCommissionSettingsCache, PLATFORM_COMMISSION_PERCENT_DEFAULTS } from '@/lib/payout';
 import { ImageLightbox } from '../media-ui';
-import { loadAdminBookings, type AdminBooking } from '@/lib/lifemarket/admin-bookings';
+import { adminBookingActionDisabledReason, adminBookingActionMessage, applyConfirmedPartialRefund, confirmedPartialRefund, isFullyRefunded, isPartialRefundReconciled, partialRefundAmountCents, refreshAdminBookingViews, remainingRefundCents, scheduleAdminOverviewRefresh, type AdminBooking, type AdminBookingAction, type AdminBookingOverview, type ConfirmedPartialRefund } from '@/lib/lifemarket/admin-bookings';
 import { scheduleCheckoutConfig } from '@/lib/lifemarket/checkout';
+import { backgroundCheckDisclosure, isBackgroundCheckStatus } from '@/lib/lifemarket/background-check';
+import type { BackgroundCheckStatus } from '@/types/lifemarket';
 import PlatformControls from './platform-controls';
 
 type AdminTab = 'overview' | 'founding-pro' | 'commission' | 'bookings' | 'compliance';
 type TierId = 'Bronze' | 'Silver' | 'Gold';
 type FoundingFilter = 'pending' | 'approved' | 'rejected' | 'suspended';
-type BookingAction = 'full_refund' | 'partial_refund' | 'hold_payout' | 'release_payout';
+type BookingAction = AdminBookingAction;
+
+const PAYOUT_ACTION_HELP = {
+  hold_payout: "Holds the pro's payout during review or dispute.",
+  release_payout: 'Releases a held payout so it is eligible for the payout queue.',
+} as const;
 
 const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
@@ -44,6 +51,10 @@ function money(value: unknown): string {
   return Number.isFinite(n) ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}` : '$0';
 }
 
+function moneyExact(value: number): string {
+  return `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 function dateLabel(value: unknown): string {
   if (!value) return '—';
   const d = new Date(`${String(value).slice(0, 10)}T12:00:00`);
@@ -56,6 +67,22 @@ function humanStatus(status: unknown): string {
 
 function isTierId(value: unknown): value is TierId {
   return value === 'Bronze' || value === 'Silver' || value === 'Gold';
+}
+
+async function fetchAdminBookingView<T>(view: 'overview' | 'list', bookingId?: string): Promise<T> {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.access_token) throw new Error('Sign in again to load bookings.');
+  const params = new URLSearchParams({ view });
+  if (bookingId) params.set('bookingId', bookingId);
+  const response = await fetch(`/api/admin/bookings?${params}`, {
+    headers: { Authorization: `Bearer ${data.session.access_token}` },
+    cache: 'no-store',
+  });
+  const result: T & { error?: string } = await response.json();
+  if (!response.ok) throw new Error(result.error ?? 'Could not load bookings.');
+  return result;
 }
 
 async function logAudit(action: string, targetType: 'pro' | 'commission_setting', targetId: string, oldValue: unknown, newValue: unknown): Promise<void> {
@@ -79,54 +106,68 @@ function SectionCard({ title, subtitle, children }: { title: string; subtitle?: 
 }
 
 
-function OverviewTab({ onSelectTab }: { onSelectTab: (tab: AdminTab) => void }) {
+function OverviewTab({ onSelectTab, onInspectBooking, bookingOverview, onBookingOverviewChange }: {
+  onSelectTab: (tab: AdminTab) => void;
+  onInspectBooking: (bookingId: string) => void;
+  bookingOverview: AdminBookingOverview | null;
+  onBookingOverviewChange: (overview: AdminBookingOverview | null) => void;
+}) {
   const supabase = getSupabaseClient();
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
-  const [kpis, setKpis] = useState({ bookings: 0, gross: 0, commission: 0, activePros: 0, foundingPending: 0 });
+  const [refreshError, setRefreshError] = useState('');
+  const [kpis, setKpis] = useState<{ activePros: number; foundingPending: number }>({ activePros: 0, foundingPending: 0 });
   const [activity, setActivity] = useState<Array<{ id: string; text: string; at: string }>>([]);
   const load = useCallback(async () => {
     setLoading(true); setNotice('');
     if (!supabase) { setLoading(false); return; }
     const errs: string[] = [];
-    const [bCount, bRows, pCount, fCount, pRecent, aRecent] = await Promise.all([
-      supabase.from('bookings').select('id', { count: 'exact', head: true }),
-      supabase.from('bookings').select('total_amount, platform_fee').limit(1000),
+    const [bookingResult, pCount, fCount, pRecent, aRecent] = await Promise.all([
+      fetchAdminBookingView<{ overview: AdminBookingOverview }>('overview')
+        .then(({ overview }) => ({ overview, error: null }))
+        .catch((error: unknown) => ({ overview: null, error: error instanceof Error ? error.message : 'Could not load bookings.' })),
       supabase.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'approved'),
       supabase.from('pros').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
       supabase.from('pros').select('id, full_name, business_name, status, created_at').order('created_at', { ascending: false }).limit(5),
       supabase.from('admin_audit_log').select('id, action, target_type, target_id, created_at').order('created_at', { ascending: false }).limit(5),
     ]);
-    if (bCount.error) errs.push(`bookings count: ${bCount.error.message}`);
-    if (bRows.error) errs.push(`bookings: ${bRows.error.message}`);
-    const rows = bRows.data ?? [];
-    const gross = rows.reduce((s, r) => s + Number(r.total_amount ?? 0), 0);
-    const commission = rows.reduce((s, r) => {
-      const fee = Number(r.platform_fee ?? 0);
-      return s + (Number.isFinite(fee) && fee > 0 ? fee : Number(r.total_amount ?? 0) * (PLATFORM_COMMISSION_PERCENT_DEFAULTS.Bronze / 100));
-    }, 0);
-    setKpis({ bookings: bCount.count ?? 0, gross, commission, activePros: pCount.count ?? 0, foundingPending: fCount.count ?? 0 });
+    if (bookingResult.error) errs.push(`bookings: ${bookingResult.error}`);
+    onBookingOverviewChange(bookingResult.overview);
+    setKpis({ activePros: pCount.count ?? 0, foundingPending: fCount.count ?? 0 });
     setActivity([
       ...(pRecent.data ?? []).map((r) => ({ id: `pro-${r.id}`, text: `${r.full_name} (${r.business_name}) — ${humanStatus(r.status)}`, at: String(r.created_at ?? '') })),
       ...(aRecent.data ?? []).map((r) => ({ id: `audit-${r.id}`, text: `${humanStatus(r.action)} · ${r.target_type} · ${r.target_id}`, at: String(r.created_at ?? '') })),
     ].sort((a, b) => (a.at > b.at ? -1 : 1)).slice(0, 10));
     if (errs.length) setNotice(`Some overview data could not be loaded: ${errs.join('; ')}`);
     setLoading(false);
-  }, [supabase]);
+  }, [supabase, onBookingOverviewChange]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+  useEffect(() => {
+    return scheduleAdminOverviewRefresh(
+      async () => (await fetchAdminBookingView<{ overview: AdminBookingOverview }>('overview')).overview,
+      (overview) => { onBookingOverviewChange(overview); setRefreshError(''); },
+      (error) => {
+        onBookingOverviewChange(null);
+        setRefreshError(`Could not refresh booking overview: ${error instanceof Error ? error.message : 'Unknown error.'}`);
+      },
+    );
+  }, [onBookingOverviewChange]);
   const cards = [
-    { label: 'Total Bookings', value: String(kpis.bookings), hint: 'All platform bookings' },
-    { label: 'Gross Revenue', value: money(kpis.gross), hint: 'Sum of booking totals' },
-    { label: 'Platform Commission Earned', value: money(kpis.commission), hint: 'Sum of platform fees' },
+    { label: 'Total Bookings', value: bookingOverview === null ? 'Unavailable' : String(bookingOverview.count), hint: 'All platform bookings' },
+    { label: 'Gross Revenue', value: bookingOverview === null ? 'Unavailable' : moneyExact(bookingOverview.gross), hint: 'Booking totals before refunds' },
+    { label: 'Refunds', value: bookingOverview === null ? 'Unavailable' : moneyExact(bookingOverview.refunds), hint: 'Full and partial refunds' },
+    { label: 'Net Revenue', value: bookingOverview === null ? 'Unavailable' : moneyExact(bookingOverview.net), hint: 'Gross revenue minus refunds' },
+    { label: 'Platform Commission Earned', value: bookingOverview === null ? 'Unavailable' : moneyExact(bookingOverview.commission), hint: 'Commission adjusted proportionally for refunds' },
     { label: 'Active Pros', value: String(kpis.activePros), hint: 'Approved pros' },
     { label: 'Pending Founding Pro Applications', value: String(kpis.foundingPending), hint: 'Awaiting review' },
   ];
   return (
     <div className="space-y-5">
       {notice && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{notice}</p>}
+      {refreshError && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{refreshError}</p>}
       <PlatformControls section="overview" />
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {cards.map((c) => (
@@ -137,6 +178,28 @@ function OverviewTab({ onSelectTab }: { onSelectTab: (tab: AdminTab) => void }) 
           </div>
         ))}
       </div>
+      <SectionCard title="Refunded Customers" subtitle="Bookings with confirmed full or partial refunds.">
+        {loading ? <p className="text-sm text-slate-500">Loading…</p> : bookingOverview === null ? (
+          <p className="text-sm text-slate-500">Refunded customers are unavailable.</p>
+        ) : bookingOverview.refundedCustomers.length === 0 ? (
+          <p className="text-sm text-slate-500">No refunded customers found.</p>
+        ) : (
+          <ul className="space-y-2">
+            {bookingOverview.refundedCustomers.map((customer) => (
+              <li key={customer.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3 text-sm">
+                <div>
+                  <p className="font-semibold">{customer.customerName ?? 'Name unavailable'} · {customer.code ?? customer.id}</p>
+                  <p className="text-slate-500">{customer.customerEmail ?? 'Email unavailable'} · Refunded: {moneyExact(customer.refundedAmount)}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">{customer.fullRefund ? 'Full Refund' : 'Partial Refund'}</span>
+                  <button type="button" onClick={() => onInspectBooking(customer.id)} aria-label={`Inspect ${customer.code ?? customer.id}`} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold">Inspect</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionCard>
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <SectionCard title="Recent activity" subtitle="Latest pro applications and admin actions.">
           {loading ? <p className="text-sm text-slate-500">Loading…</p> : activity.length === 0 ? <p className="text-sm text-slate-500">No recent activity found.</p> : (
@@ -169,7 +232,49 @@ interface FoundingPro {
   isFoundingPro: boolean; promoEndsAt: string | null; rejectionReason: string | null;
   photos: Array<{ label: string; url: string | null; path: string | null }>;
   identityDocumentType: string | null; verificationStatus: string; verificationProvider: string;
+  backgroundCheckStatus: BackgroundCheckStatus; backgroundCheckCheckedAt: string | null;
+  backgroundCheckProvider: string | null;
   badgeTier: string;
+}
+
+function localDateTime(value: string | null): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 23);
+}
+
+function BackgroundCheckForm({ pro, busy, onSave }: {
+  pro: FoundingPro;
+  busy: boolean;
+  onSave: (pro: FoundingPro, values: FormData) => Promise<void>;
+}) {
+  return (
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      void onSave(pro, new FormData(event.currentTarget));
+    }} className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+      <h4 className="text-sm font-bold text-slate-900">Background check record</h4>
+      <p className="text-xs text-slate-600">{backgroundCheckDisclosure(pro.backgroundCheckStatus)}</p>
+      <p className="text-xs text-slate-600">Record only the status, date, and provider name. Do not enter reports or findings.</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="text-xs font-semibold">Status
+          <select name="status" defaultValue={pro.backgroundCheckStatus} disabled={busy} className="mt-1 block w-full rounded-lg border bg-white px-2 py-2">
+            <option value="not_documented">Not documented</option>
+            <option value="pending">Pending</option>
+            <option value="completed">Completed</option>
+          </select>
+        </label>
+        <label className="text-xs font-semibold">Checked date and time
+          <input name="checkedAt" type="datetime-local" step="0.001" defaultValue={localDateTime(pro.backgroundCheckCheckedAt)} disabled={busy} className="mt-1 block w-full rounded-lg border bg-white px-2 py-2" />
+        </label>
+        <label className="text-xs font-semibold">Provider name
+          <input name="provider" maxLength={120} defaultValue={pro.backgroundCheckProvider ?? ''} disabled={busy} className="mt-1 block w-full rounded-lg border bg-white px-2 py-2" />
+        </label>
+      </div>
+      <button type="submit" disabled={busy} className="rounded-lg bg-slate-800 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Save background check</button>
+    </form>
+  );
 }
 
 function FoundingProTab() {
@@ -177,6 +282,7 @@ function FoundingProTab() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState('');
   const [filter, setFilter] = useState<FoundingFilter>('pending');
+  const [backgroundFilter, setBackgroundFilter] = useState<BackgroundCheckStatus | 'all'>('all');
   const [rows, setRows] = useState<FoundingPro[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -185,10 +291,16 @@ function FoundingProTab() {
   const load = useCallback(async () => {
     setLoading(true); setNotice('');
     if (!supabase) { setLoading(false); return; }
-    const { data, error } = await supabase.from('pros')
-      .select('id, user_id, full_name, business_name, category, zip_codes, cslb_license_number, cslb_verified, status, is_founding_pro, founding_pro_promo_ends_at, rejection_reason, badge_tier, verification_photo_path, verification_photo_front_path, verification_photo_back_path, verification_selfie_path, verification_vehicle_tool_path, identity_document_type, identity_document_front_path, identity_document_back_path, identity_selfie_path, verification_status, verification_provider, created_at')
-      .order('created_at', { ascending: false }).limit(200);
+    let query = supabase.from('pros')
+      .select('id, user_id, full_name, business_name, category, zip_codes, cslb_license_number, cslb_verified, status, is_founding_pro, founding_pro_promo_ends_at, rejection_reason, badge_tier, verification_photo_path, verification_photo_front_path, verification_photo_back_path, verification_selfie_path, verification_vehicle_tool_path, identity_document_type, identity_document_front_path, identity_document_back_path, identity_selfie_path, verification_status, verification_provider, background_check_status, background_check_checked_at, background_check_provider, created_at');
+    if (backgroundFilter !== 'all') query = query.eq('background_check_status', backgroundFilter);
+    const { data, error } = await query.order('created_at', { ascending: false }).limit(200);
     if (error) { setNotice(`Could not load the review queue: ${error.message}`); setLoading(false); return; }
+    if ((data ?? []).some((row) => !isBackgroundCheckStatus(row.background_check_status))) {
+      setNotice('Could not load the review queue: an unrecognized background check status was returned.');
+      setLoading(false);
+      return;
+    }
     const photoLabels = [
       ['Live selfie', 'identity_selfie_path'], ['ID front', 'identity_document_front_path'],
       ['ID back', 'identity_document_back_path'],
@@ -220,13 +332,16 @@ function FoundingProTab() {
         identityDocumentType: typeof docType === 'string' ? docType : null,
         verificationStatus: String(rec.verification_status ?? 'pending_review'),
         verificationProvider: String(rec.verification_provider ?? 'manual_admin'),
+        backgroundCheckStatus: r.background_check_status as BackgroundCheckStatus,
+        backgroundCheckCheckedAt: typeof rec.background_check_checked_at === 'string' ? rec.background_check_checked_at : null,
+        backgroundCheckProvider: typeof rec.background_check_provider === 'string' ? rec.background_check_provider : null,
         badgeTier: String(rec.badge_tier ?? 'none'),
         photos,
       };
     }));
     setRows(mapped);
     setLoading(false);
-  }, [supabase]);
+  }, [backgroundFilter, supabase]);
   const visible = useMemo(() => rows.filter((r) =>
     filter === 'pending' ? r.status === 'pending' || r.status === 'info_requested'
     : filter === 'approved' ? r.status === 'approved'
@@ -277,6 +392,44 @@ function FoundingProTab() {
     setNotice(`${pro.fullName} updated.`);
   }
 
+  async function saveBackgroundCheck(pro: FoundingPro, values: FormData) {
+    if (!supabase) { setNotice('Supabase is not configured.'); return; }
+    const status = values.get('status');
+    const checkedAt = values.get('checkedAt');
+    const provider = values.get('provider');
+    if (!isBackgroundCheckStatus(status) || typeof checkedAt !== 'string' || typeof provider !== 'string') {
+      setNotice('Enter a valid background check record.');
+      return;
+    }
+    const checkedDate = checkedAt ? new Date(checkedAt) : null;
+    if (checkedDate && Number.isNaN(checkedDate.getTime())) {
+      setNotice('Enter a valid background check date and time.');
+      return;
+    }
+    const patch = {
+      background_check_status: status,
+      background_check_checked_at: checkedDate?.toISOString() ?? null,
+      background_check_provider: provider.trim() || null,
+    };
+    if (patch.background_check_provider && patch.background_check_provider.length > 120) {
+      setNotice('Provider name must be 120 characters or fewer.');
+      return;
+    }
+    setBusyId(pro.id); setNotice('');
+    const { data, error } = await supabase.from('pros').update(patch).eq('id', pro.id)
+      .select('background_check_status, background_check_checked_at, background_check_provider').maybeSingle();
+    if (error || !data || data.background_check_status !== patch.background_check_status
+      || (data.background_check_checked_at ? Date.parse(data.background_check_checked_at) : null) !== (checkedDate?.getTime() ?? null)
+      || data.background_check_provider !== patch.background_check_provider) {
+      setNotice(`Could not save the background check for ${pro.fullName}: ${error?.message ?? 'The stored values did not match the requested changes.'}`);
+      setBusyId(null);
+      return;
+    }
+    await load();
+    setBusyId(null);
+    setNotice(`Background check record saved for ${pro.fullName}.`);
+  }
+
   return (
     <div className="space-y-5">
       {notice && <p role="status" className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{notice}</p>}
@@ -285,6 +438,14 @@ function FoundingProTab() {
           {(['pending', 'approved', 'rejected', 'suspended'] as FoundingFilter[]).map((f) => (
             <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={`rounded-xl px-4 py-2 text-sm font-bold capitalize ${filter === f ? 'bg-emerald-600 text-white' : 'border border-slate-200 text-slate-600 hover:border-emerald-300'}`}>{f}</button>
           ))}
+          <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">Background check
+            <select value={backgroundFilter} onChange={(event) => {
+              const value = event.target.value;
+              if (value === 'all' || isBackgroundCheckStatus(value)) setBackgroundFilter(value);
+            }} className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+              <option value="all">All</option><option value="not_documented">Not documented</option><option value="pending">Pending</option><option value="completed">Completed</option>
+            </select>
+          </label>
           <button type="button" onClick={() => void load()} className="ml-auto rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600">Refresh</button>
         </div>
         {loading ? <p className="text-sm text-slate-500">Loading queue…</p> : visible.length === 0 ? (
@@ -302,6 +463,10 @@ function FoundingProTab() {
                   </div>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${pro.status === 'approved' ? 'bg-emerald-100 text-emerald-800' : pro.status === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{humanStatus(pro.status)}</span>
                 </div>
+                <BackgroundCheckForm
+                  key={`${pro.id}-${pro.backgroundCheckStatus}-${pro.backgroundCheckCheckedAt}-${pro.backgroundCheckProvider}`}
+                  pro={pro} busy={busyId === pro.id} onSave={saveBackgroundCheck}
+                />
                 <div className="mt-3 flex flex-wrap gap-3">
                   {pro.photos.map((p) => (
                     <div key={p.label} className="text-center">
@@ -435,33 +600,78 @@ function CommissionTab() {
   );
 }
 
-function BookingsTab({ paymentEnvironment }: { paymentEnvironment: 'live' | 'test' | 'preview' | 'unknown' }) {
+function BookingsTab({ paymentEnvironment, refreshOverview, bookingId, clearBookingFilter }: {
+  paymentEnvironment: 'live' | 'test' | 'preview' | 'unknown';
+  refreshOverview: () => Promise<void>;
+  bookingId: string | null;
+  clearBookingFilter: () => void;
+}) {
   const supabase = getSupabaseClient();
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
+  const [disputeCases, setDisputeCases] = useState<Array<{ id: string; booking_id: string; status: string; reason: string; created_at: string }>>([]);
+  const [disputeCasesByBooking, setDisputeCasesByBooking] = useState<Record<string, { id: string; status: string; reason: string }>>({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [actionSucceeded, setActionSucceeded] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [actionForm, setActionForm] = useState<{ booking: AdminBooking; action: BookingAction; amount: string; reason: string } | null>(null);
+  const [actionFormError, setActionFormError] = useState('');
+  const [confirmedRefunds, setConfirmedRefunds] = useState<Record<string, ConfirmedPartialRefund>>({});
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setNotice('');
+  const load = useCallback(async (background = false) => {
+    if (!background) {
+      setLoading(true);
+      setNotice('');
+      setActionSucceeded(false);
+    }
     setLoadError(false);
+    setActionForm(null);
     if (!supabase) {
       setLoading(false);
       setNotice('Supabase is not configured.');
       setLoadError(true);
-      return 'Supabase is not configured.';
+      return { notice: 'Supabase is not configured.', failed: true };
     }
 
-    const result = await loadAdminBookings(supabase);
-    setBookings(result.bookings);
-    const message = result.error ?? result.notices.join(' ');
-    setNotice(message);
-    setLoadError(Boolean(result.error));
-    setLoading(false);
-    return message;
-  }, [supabase]);
+    try {
+      const result = await fetchAdminBookingView<{ bookings: AdminBooking[]; notices: string[] }>('list', bookingId ?? undefined);
+      setBookings(result.bookings);
+      const { data: disputeRows, error: disputeError } = await supabase.from('disputes')
+        .select('id, booking_id, status, reason, created_at')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      setDisputeCases((disputeRows ?? []) as Array<{ id: string; booking_id: string; status: string; reason: string; created_at: string }>);
+      const disputeMap: Record<string, { id: string; status: string; reason: string }> = {};
+      for (const dispute of disputeRows ?? []) {
+        if (!disputeMap[dispute.booking_id]) {
+          disputeMap[dispute.booking_id] = {
+            id: dispute.id,
+            status: dispute.status,
+            reason: dispute.reason,
+          };
+        }
+      }
+      setDisputeCasesByBooking(disputeMap);
+      setConfirmedRefunds((current) => Object.fromEntries(Object.entries(current).filter(([id, confirmation]) => {
+        const row = result.bookings.find((item) => item.id === id);
+        return !row || !isPartialRefundReconciled(row, confirmation);
+      })));
+      const message = [
+        ...result.notices,
+        ...(disputeError ? [`Disputes could not be loaded: ${disputeError.message}. Apply phase_w_dispute_center.sql.`] : []),
+      ].join(' ');
+      if (!background) setNotice(message);
+      return { notice: message, failed: false };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not load bookings.';
+      if (!background) setNotice(message);
+      setLoadError(true);
+      return { notice: message, failed: true };
+    } finally {
+      setLoading(false);
+    }
+  }, [supabase, bookingId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
@@ -472,6 +682,7 @@ function BookingsTab({ paymentEnvironment }: { paymentEnvironment: 'live' | 'tes
     if (!supabase) return;
     setBusyId(booking.id);
     setNotice('');
+    setActionSucceeded(false);
     const { data, error } = await supabase.from('bookings').update({ dispute_status: 'resolved' })
       .eq('id', booking.id).select('id').maybeSingle();
     if (error || !data) {
@@ -483,23 +694,34 @@ function BookingsTab({ paymentEnvironment }: { paymentEnvironment: 'live' | 'tes
     setBusyId(null);
   }
 
-  async function performAction(booking: AdminBooking, action: BookingAction, retryCents?: number | null) {
+  function openActionForm(booking: AdminBooking, action: BookingAction) {
+    const pending = booking.pendingRefund?.action === action ? booking.pendingRefund : null;
+    setActionForm({
+      booking, action,
+      amount: pending?.amount_cents != null ? (pending.amount_cents / 100).toFixed(2) : '',
+      reason: pending?.reason ?? '',
+    });
+    setActionFormError('');
+    setNotice('');
+    setActionSucceeded(false);
+  }
+
+  async function performAction() {
+    if (!actionForm) return;
+    const { booking, action, amount, reason } = actionForm;
+    setActionSucceeded(false);
     if (!supabase) { setNotice('Supabase is not configured.'); return; }
-    let amountCents: number | null = retryCents ?? null;
-    if (action === 'partial_refund' && booking.hasPaymentIntent && amountCents === null) {
-      const input = window.prompt(`Partial refund amount in USD for booking ${booking.id}:`);
-      if (input === null) return;
-      const value = input.trim();
-      if (!/^\d+(?:\.\d{1,2})?$/.test(value)) { setNotice(`Booking ${booking.id}: enter a valid dollar amount with at most two decimal places.`); return; }
-      const [dollars, decimals = ''] = value.split('.');
-      amountCents = Number(dollars) * 100 + Number((decimals + '00').slice(0, 2));
-      if (!Number.isSafeInteger(amountCents) || amountCents <= 0) { setNotice(`Booking ${booking.id}: refund amount must be positive.`); return; }
+    const pendingAmount = booking.pendingRefund?.action === 'partial_refund' ? booking.pendingRefund.amount_cents : undefined;
+    const amountCents = action === 'partial_refund' ? partialRefundAmountCents(amount, remainingRefundCents(booking), pendingAmount) : null;
+    if (action === 'partial_refund') {
+      if (amountCents === null) {
+        setActionFormError(pendingAmount !== undefined
+          ? 'Retry requires the original partial refund amount.'
+          : 'Enter an amount greater than $0 and less than the remaining refundable amount, with at most two decimal places.');
+        return;
+      }
     }
-    const label = humanStatus(action);
-    const amountLabel = amountCents === null ? '' : ` (${money(amountCents / 100)})`;
-    const warning = action.includes('payout') ? 'This only changes administrative status; no funds move.'
-      : booking.hasPaymentIntent ? `This may refund a ${paymentEnvironment.toUpperCase()} Stripe payment.` : 'No payment will be refunded.';
-    if (!window.confirm(`${label}${amountLabel} for booking ${booking.id}? ${warning}`)) return;
+    setActionFormError('');
     setBusyId(booking.id); setNotice('');
     try {
       const { data: session, error: sessionError } = await supabase.auth.getSession();
@@ -507,39 +729,54 @@ function BookingsTab({ paymentEnvironment }: { paymentEnvironment: 'live' | 'tes
       const response = await fetch('/api/admin/bookings/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.session.access_token}` },
-        body: JSON.stringify({ bookingId: booking.id, action, amountCents }),
+        body: JSON.stringify({ bookingId: booking.id, action, amountCents, ...(action === 'partial_refund' ? { reason } : {}) }),
       });
-      const result: { message?: string; error?: string } = await response.json();
-      if (!response.ok) throw new Error(result.error ?? `Booking ${booking.id}: action failed.`);
-      const refreshNotice = await load();
-      setNotice([result.message ?? `Booking ${booking.id}: ${label} completed.`, refreshNotice].filter(Boolean).join(' '));
+      const result: { code?: string; message?: string; error?: string; refundState?: string; refundAmountCents?: number; refundedAmountCents?: number; remainingAmountCents?: number } = await response.json();
+      const confirmation = response.ok && action === 'partial_refund' ? confirmedPartialRefund(booking, result, amountCents) : null;
+      const message = adminBookingActionMessage(booking, action, response.status, result, amountCents, confirmation);
+      if (!response.ok) throw new Error(message);
+      if (confirmation) setConfirmedRefunds((current) => ({ ...current, [booking.id]: confirmation }));
+      setActionSucceeded(result.refundState !== 'pending');
+      setNotice(message);
+      const refresh = await refreshAdminBookingViews(() => load(true), refreshOverview);
+      setActionSucceeded(result.refundState !== 'pending' && !refresh.failed);
+      setNotice([message, refresh.notice].filter(Boolean).join(' '));
     } catch (error) {
       const message = error instanceof Error ? error.message : `Booking ${booking.id}: action failed.`;
-      try {
-        const refreshNotice = await load();
-        setNotice([message, refreshNotice].filter(Boolean).join(' '));
-      } catch (refreshError) {
-        console.error('Could not refresh bookings after an action:', refreshError);
-        setNotice(`${message} Could not refresh bookings; reload before retrying.`);
-      }
+      const refresh = await refreshAdminBookingViews(() => load(true), refreshOverview);
+      setNotice([message, refresh.notice].filter(Boolean).join(' '));
     } finally { setBusyId(null); }
   }
 
   return (
     <div className="space-y-5">
-      {notice && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{notice}</p>}
-      <SectionCard title="Bookings" subtitle="Review the 100 most recent bookings. Payout hold and release are administrative statuses only; they do not move or stop funds.">
-        <div className="mb-4 flex justify-end">
-          <button type="button" onClick={() => void load()} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600">Refresh</button>
+      {notice && <p role="status" className={`rounded-xl p-3 text-sm ${actionSucceeded ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>{notice}</p>}
+      <SectionCard title="Bookings" subtitle={bookingId ? 'Showing the selected booking. Payout statuses do not move or stop funds.' : 'Review the 100 most recent bookings. Payout hold and release are administrative statuses only; they do not move or stop funds.'}>
+        <div className="mb-4 flex justify-end gap-2">
+          {bookingId && <button type="button" disabled={busyId !== null} onClick={clearBookingFilter} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50">Show all bookings</button>}
+          <button type="button" disabled={busyId !== null} onClick={() => void load()} className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 disabled:opacity-50">Refresh</button>
         </div>
-        {loading ? <p className="text-sm text-slate-500">Loading bookings…</p> : loadError ? (
+        {loading ? <p className="text-sm text-slate-500">Loading bookings…</p> : loadError && bookings.length === 0 ? (
           <p className="text-sm text-slate-500">Bookings could not be loaded.</p>
         ) : bookings.length === 0 ? (
           <p className="text-sm text-slate-500">No bookings found.</p>
         ) : (
           <div className="space-y-3">
-                {bookings.map((booking) => (
+                {bookings.map((row) => {
+                  const confirmation = confirmedRefunds[row.id];
+                  const booking = confirmation ? applyConfirmedPartialRefund(row, confirmation) : row;
+                  return (
                   <article key={booking.id} className="grid min-w-0 gap-3 break-words rounded-xl border border-slate-200 p-3 text-sm sm:grid-cols-2 xl:grid-cols-5">
+                    {confirmation && (
+                      <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900 sm:col-span-2 xl:col-span-5">
+                        Stripe confirmed the refund, but the booking list has not caught up. Refresh or reconcile before another refund.
+                      </p>
+                    )}
+                    {isFullyRefunded(booking.paymentStatus, booking.totalAmount, booking.refundedAmount) && (
+                      <p className="rounded-lg bg-amber-50 p-2 text-sm font-semibold text-amber-900 sm:col-span-2 xl:col-span-5">
+                        Fully refunded: payout hold and release are locked.
+                      </p>
+                    )}
                     <div className="min-w-0">
                       <p className="text-xs font-bold uppercase text-slate-500">Booking</p>
                       <p className="font-bold text-slate-800">{booking.code || booking.id}</p>
@@ -578,46 +815,112 @@ function BookingsTab({ paymentEnvironment }: { paymentEnvironment: 'live' | 'tes
                       <p className="text-xs text-slate-500">Pro payout: {booking.payoutAmount === null ? 'Unavailable' : money(booking.payoutAmount)}</p>
                       <p className="text-xs text-slate-500">Payment: {booking.paymentStatus ? humanStatus(booking.paymentStatus) : 'Not set'}</p>
                       <p className="text-xs text-slate-500">Payout status: {booking.payoutStatus ? humanStatus(booking.payoutStatus) : 'Unavailable'}</p>
-                      {booking.refundedAmount !== null && <p className="text-xs text-slate-500">Refunded: {money(booking.refundedAmount)}</p>}
+                      {booking.refundedAmount !== null && <p className="text-xs text-slate-500">Refunded: {moneyExact(booking.refundedAmount)}</p>}
+                      <p className="text-xs text-slate-500">Remaining refundable: {remainingRefundCents(booking) === null ? 'Unavailable' : moneyExact((remainingRefundCents(booking) ?? 0) / 100)}</p>
                       {booking.pendingRefund && <p className="mt-1 text-xs font-semibold text-amber-800">Pending: {humanStatus(booking.pendingRefund.action)}{booking.pendingRefund.amount_cents === null ? '' : ` ${money(booking.pendingRefund.amount_cents / 100)}`}</p>}
+                      {booking.paymentStatus === 'refunded' && <p className="mt-1 text-xs font-semibold text-emerald-700">Already refunded</p>}
                       <div className="mt-2 flex flex-wrap gap-1">
-                        {(['full_refund', 'partial_refund', 'hold_payout', 'release_payout'] as BookingAction[]).map((action) => (
-                          <button key={action} type="button" disabled={!booking.paymentDetailsAvailable || busyId !== null || Boolean(booking.pendingRefund && action.includes('refund') && booking.pendingRefund.action !== action)} onClick={() => void performAction(booking, action, booking.pendingRefund?.action === action ? booking.pendingRefund.amount_cents : undefined)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold disabled:opacity-50">{booking.pendingRefund?.action === action ? `Retry ${humanStatus(action)}` : humanStatus(action)}</button>
-                        ))}
+                        {(['full_refund', 'partial_refund', 'hold_payout', 'release_payout'] as BookingAction[]).map((action) => {
+                          const reason = loadError ? 'Refresh failed; reload before taking action.'
+                            : confirmation && (action === 'full_refund' || action === 'partial_refund') ? 'Refund awaiting booking reconciliation.'
+                              : adminBookingActionDisabledReason(booking, action, busyId !== null);
+                          const reasonId = `${booking.id}-${action}-reason`;
+                          return (
+                            <div key={action}>
+                              <button type="button" disabled={Boolean(reason)} aria-describedby={reason ? reasonId : undefined} onClick={() => openActionForm(booking, action)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-semibold disabled:opacity-50">{booking.pendingRefund?.action === action ? `Retry ${humanStatus(action)}` : humanStatus(action)}</button>
+                              {reason && <p id={reasonId} className="max-w-36 text-xs text-slate-500">{reason}</p>}
+                            </div>
+                          );
+                        })}
                       </div>
+                      <div className="mt-2 space-y-1 text-xs text-slate-500">
+                        <p>Hold Payout: {PAYOUT_ACTION_HELP.hold_payout}</p>
+                        <p>Release Payout: {PAYOUT_ACTION_HELP.release_payout}</p>
+                        <p>These are administrative statuses; funds are not held or queued automatically.</p>
+                      </div>
+                      {actionForm?.booking.id === booking.id && (
+                        <form className="mt-3 space-y-3 rounded-xl border border-slate-300 p-3" aria-label={`${humanStatus(actionForm.action)} for ${booking.code || booking.id}`} noValidate onSubmit={(event) => { event.preventDefault(); void performAction(); }}>
+                          <p className="font-bold">{humanStatus(actionForm.action)} for {booking.code || booking.id}</p>
+                          <p className="text-xs text-slate-600">
+                            {actionForm.action.includes('payout') ? 'This changes administrative status only; no funds move.'
+                              : booking.hasPaymentIntent ? `This may refund a ${paymentEnvironment.toUpperCase()} Stripe payment.` : 'No payment will be refunded.'}
+                          </p>
+                          {(actionForm.action === 'hold_payout' || actionForm.action === 'release_payout') && (
+                            <>
+                              <p className="text-xs text-slate-600">{PAYOUT_ACTION_HELP[actionForm.action]}</p>
+                              <p className="text-xs text-slate-600">Funds are not held or queued automatically.</p>
+                            </>
+                          )}
+                          {actionForm.action === 'partial_refund' && (
+                            <>
+                              <p className="text-xs">Remaining refundable: {remainingRefundCents(booking) === null ? 'Unavailable' : money((remainingRefundCents(booking) ?? 0) / 100)}</p>
+                              <label className="block text-xs font-semibold">
+                                Amount (USD)
+                                <input type="number" inputMode="decimal" min="0.01" step="0.01" required readOnly={booking.pendingRefund?.action === 'partial_refund'} value={actionForm.amount} onChange={(event) => setActionForm({ ...actionForm, amount: event.target.value })} aria-invalid={Boolean(actionFormError)} aria-describedby={actionFormError ? `${booking.id}-refund-error` : undefined} className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1 text-sm" />
+                              </label>
+                              <label className="block text-xs font-semibold">
+                                Reason (optional; stored internally)
+                                <textarea maxLength={500} readOnly={booking.pendingRefund?.action === 'partial_refund'} value={actionForm.reason} onChange={(event) => setActionForm({ ...actionForm, reason: event.target.value })} className="mt-1 block w-full rounded-lg border border-slate-300 px-2 py-1 text-sm" />
+                              </label>
+                              {booking.pendingRefund?.action === 'partial_refund' && <p className="text-xs text-amber-800">Retry uses the original amount and reason.</p>}
+                            </>
+                          )}
+                          {actionFormError && <p id={`${booking.id}-refund-error`} role="alert" className="text-xs text-rose-700">{actionFormError}</p>}
+                          <div className="flex flex-wrap gap-2">
+                            <button type="submit" disabled={busyId !== null} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Confirm {humanStatus(actionForm.action)}</button>
+                            <button type="button" disabled={busyId !== null} onClick={() => setActionForm(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold disabled:opacity-50">Cancel</button>
+                          </div>
+                        </form>
+                      )}
                     </div>
                   </article>
-                ))}
+                  );
+                })}
           </div>
         )}
       </SectionCard>
       <SectionCard title="Disputes" subtitle="Review dispute statuses and resolve disputes after they have been handled.">
-        {loading ? <p className="text-sm text-slate-500">Loading disputes…</p> : loadError ? (
+        {loading ? <p className="text-sm text-slate-500">Loading disputes…</p> : loadError && bookings.length === 0 ? (
           <p className="text-sm text-slate-500">Disputes could not be loaded.</p>
-        ) : bookings.length === 0 ? (
-          <p className="text-sm text-slate-500">No bookings to review.</p>
+        ) : disputeCases.length === 0 && !bookings.some((booking) => booking.disputeStatus === 'opened') ? (
+          <p className="text-sm text-slate-500">No dispute cases to review.</p>
         ) : (
           <div className="max-w-full overflow-x-auto">
             <table className="w-full min-w-[600px] text-left text-sm">
               <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="py-2 pr-3">Booking</th>
-                  <th className="py-2 pr-3">Customer</th>
-                  <th className="py-2 pr-3">Pro</th>
+                  <th className="py-2 pr-3">Reason</th>
                   <th className="py-2 pr-3">Dispute status</th>
+                  <th className="py-2 pr-3">Opened</th>
                   <th className="py-2">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {bookings.map((booking) => (
-                  <tr key={booking.id} className="border-b border-slate-100 align-top last:border-0">
+                {disputeCases.map((dispute) => {
+                  const booking = bookings.find((row) => row.id === dispute.booking_id);
+                  return (
+                  <tr key={dispute.id} className="border-b border-slate-100 align-top last:border-0">
+                    <td className="py-3 pr-3">{booking?.code ?? dispute.booking_id}</td>
+                    <td className="py-3 pr-3">{dispute.reason}</td>
+                    <td className="py-3 pr-3">{dispute.status}</td>
+                    <td className="py-3 pr-3">{new Date(dispute.created_at).toLocaleString()}</td>
+                    <td className="py-3">
+                      <a href={`/disputes/${dispute.id}`} className="inline-flex rounded-lg border border-violet-300 px-3 py-1.5 text-xs font-bold text-violet-800 hover:bg-violet-50">
+                        Open case
+                      </a>
+                    </td>
+                  </tr>
+                );})}
+                {bookings.filter((booking) => booking.disputeStatus === 'opened' && !disputeCasesByBooking[booking.id]).map((booking) => (
+                  <tr key={`legacy-${booking.id}`} className="border-b border-slate-100 align-top last:border-0">
                     <td className="py-3 pr-3">{booking.code || booking.id}</td>
-                    <td className="py-3 pr-3">{booking.customerName ?? 'Name unavailable'}</td>
-                    <td className="py-3 pr-3">{booking.providerName ?? 'Name unavailable'}</td>
-                    <td className="py-3 pr-3">{!booking.disputeAvailable ? 'Unavailable' : booking.disputeStatus ? humanStatus(booking.disputeStatus) : 'Not set'}</td>
+                    <td className="py-3 pr-3">Legacy dispute</td>
+                    <td className="py-3 pr-3">Under Review</td>
+                    <td className="py-3 pr-3">—</td>
                     <td className="py-3">
                       {booking.disputeStatus === 'opened' && (
-                        <button type="button" disabled={busyId !== null} onClick={() => void resolveDispute(booking)} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">
+                        <button type="button" disabled={busyId !== null || loadError} onClick={() => void resolveDispute(booking)} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">
                           {busyId === booking.id ? 'Saving…' : 'Mark resolved'}
                         </button>
                       )}
@@ -807,7 +1110,19 @@ function ComplianceTab() {
 export default function AdminPage() {
   const canAccessAdmin = useAdminAccess();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [bookingId, setBookingId] = useState<string | null>(null);
   const [paymentEnvironment, setPaymentEnvironment] = useState<'live' | 'test' | 'preview' | 'unknown'>('unknown');
+  const [bookingOverview, setBookingOverview] = useState<AdminBookingOverview | null>(null);
+
+  const refreshBookingOverview = useCallback(async () => {
+    try {
+      const { overview } = await fetchAdminBookingView<{ overview: AdminBookingOverview }>('overview');
+      setBookingOverview(overview);
+    } catch (error) {
+      setBookingOverview(null);
+      throw error;
+    }
+  }, []);
 
   useEffect(() => {
     return scheduleCheckoutConfig(
@@ -821,18 +1136,23 @@ export default function AdminPage() {
 
   useEffect(() => {
     const syncTabFromUrl = () => {
-      const requestedTab = new URLSearchParams(window.location.search).get('tab');
+      const params = new URLSearchParams(window.location.search);
+      const requestedTab = params.get('tab');
       if (TABS.some((tab) => tab.id === requestedTab)) setActiveTab(requestedTab as AdminTab);
+      setBookingId(requestedTab === 'bookings' ? params.get('bookingId') : null);
     };
     syncTabFromUrl();
     window.addEventListener('popstate', syncTabFromUrl);
     return () => window.removeEventListener('popstate', syncTabFromUrl);
   }, []);
 
-  function selectTab(tab: AdminTab) {
+  function selectTab(tab: AdminTab, selectedBookingId?: string) {
     setActiveTab(tab);
+    setBookingId(tab === 'bookings' ? selectedBookingId ?? null : null);
     const url = new URL(window.location.href);
     url.searchParams.set('tab', tab);
+    if (tab === 'bookings' && selectedBookingId) url.searchParams.set('bookingId', selectedBookingId);
+    else url.searchParams.delete('bookingId');
     window.history.replaceState(null, '', url);
   }
 
@@ -872,13 +1192,16 @@ export default function AdminPage() {
         ))}
       </div>
       <section id={`admin-panel-${activeTab}`} role="tabpanel" aria-labelledby={`admin-tab-${activeTab}`} className="min-w-0">
-        {activeTab === 'overview' && <OverviewTab onSelectTab={(tab) => {
+        {activeTab === 'overview' && <OverviewTab bookingOverview={bookingOverview} onBookingOverviewChange={setBookingOverview} onInspectBooking={(id) => {
+          selectTab('bookings', id);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }} onSelectTab={(tab) => {
           selectTab(tab);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }} />}
         {activeTab === 'founding-pro' && <FoundingProTab />}
         {activeTab === 'commission' && <CommissionTab />}
-        {activeTab === 'bookings' && <BookingsTab paymentEnvironment={paymentEnvironment} />}
+        {activeTab === 'bookings' && <BookingsTab paymentEnvironment={paymentEnvironment} refreshOverview={refreshBookingOverview} bookingId={bookingId} clearBookingFilter={() => selectTab('bookings')} />}
         {activeTab === 'compliance' && <ComplianceTab />}
       </section>
     </main>

@@ -67,6 +67,82 @@ test('booking inserts preserve a finite total and report successful Supabase per
   assert.equal(failed.error, 'insert rejected');
 });
 
+test('sync reconciles an owned pending payment reservation without updating its locked slot', async () => {
+  let updates = 0;
+  globalThis.accountTestClient = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
+    from() {
+      let updated = false;
+      return {
+        select() { return this; }, eq() { return this; },
+        update() { updates++; updated = true; return this; },
+        async maybeSingle() { return { data: updated ? { id: 'booking-1' } : {
+          id: 'booking-1', code: 'LM-checkout-sync', customer_id: 'account-a',
+          provider_id: 'pro-1', status: 'pending_payment', payment_status: 'pending',
+        }, error: null }; },
+      };
+    },
+  };
+  const result = await saveBooking({
+    code: 'LM-checkout-sync', providerId: 'pro-1', providerName: 'Test Pro',
+    category: 'cleaning', date: '2026-12-20', timeSlot: 'morning',
+    hours: 2, addOns: [], totalAmount: 105, status: 'Pending Pro Confirmation',
+    preChecklist: [], postChecklist: [],
+  }, false);
+  assert.equal(result.ok, true);
+  assert.equal(result.data.pendingPayment, true);
+  assert.equal(updates, 0);
+});
+
+test('a conflict recheck restores the customer’s own hold but not another customer’s hold', async (t) => {
+  const oldWindow = globalThis.window;
+  t.after(() => { globalThis.window = oldWindow; });
+  const booking = {
+    code: 'LM-own-hold', providerId: 'pro-1', providerName: 'Test Pro', category: 'cleaning',
+    date: '2026-12-20', timeSlot: 'morning', hours: 2, addOns: [], totalAmount: 105,
+    status: 'Pending Pro Confirmation', messages: [], preChecklist: [], postChecklist: [],
+  };
+  for (const owner of ['account-a', 'account-b']) {
+    const records = new Map([['life-market-bookings', JSON.stringify([booking])]]);
+    globalThis.window = {
+      localStorage: {
+        getItem: (key) => records.get(key) ?? null,
+        setItem: (key, value) => records.set(key, value),
+      },
+    };
+    let lookups = 0;
+    let updates = 0;
+    globalThis.accountTestClient = {
+      auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
+      from() {
+        let updating = false;
+        return {
+          select() { return this; }, eq() { return this; },
+          update() { updating = true; updates++; return this; },
+          async maybeSingle() {
+            if (updating) return { data: null, error: { message: 'pro_slot_blocked' }, status: 409 };
+            lookups++;
+            return { data: {
+              id: 'remote-id', code: booking.code, customer_id: owner, provider_id: booking.providerId,
+              status: lookups === 1 ? 'pending' : 'pending_payment', payment_status: 'pending',
+            }, error: null };
+          },
+        };
+      },
+    };
+    const result = await saveBooking(booking, false);
+    assert.equal(updates, 1);
+    if (owner === 'account-a') {
+      assert.equal(result.ok, true);
+      assert.equal(result.data.pendingPayment, true);
+      assert.equal(JSON.parse(records.get('life-market-bookings'))[0].code, booking.code);
+    } else {
+      assert.equal(result.conflict, true);
+      assert.deepEqual(JSON.parse(records.get('life-market-bookings')), []);
+    }
+  }
+});
+
 test('slot conflicts leave the sync queue and confirmed matches are reconciled', async (t) => {
   const booking = {
     code: 'LM-conflict', providerId: 'pro-1', providerName: 'Test Pro',
@@ -90,7 +166,7 @@ test('slot conflicts leave the sync queue and confirmed matches are reconciled',
   });
   globalThis.CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options?.detail; } };
 
-  for (const scenario of ['confirmed', 'already-confirmed', 'taken', 'lookup-error', 'update-conflict', 'unique-code', 'http-conflict']) {
+  for (const scenario of ['confirmed', 'paid', 'already-confirmed', 'already-paid', 'taken', 'lookup-error', 'update-conflict', 'unique-code', 'http-conflict']) {
     const records = new Map([['life-market-bookings', JSON.stringify([booking])]]);
     const events = [];
     globalThis.window = {
@@ -119,12 +195,14 @@ test('slot conflicts leave the sync queue and confirmed matches are reconciled',
             if (lookups === 1) {
               return {
                 data: scenario === 'update-conflict' ? { ...remote, status: 'pending' }
-                  : scenario === 'already-confirmed' ? remote : null,
+                  : scenario === 'already-confirmed' ? remote
+                    : scenario === 'already-paid' ? { ...remote, status: 'pending_payment', payment_status: 'paid' } : null,
                 error: null,
               };
             }
             if (scenario === 'lookup-error') return { data: null, error: { message: 'read denied' } };
-            return { data: scenario === 'confirmed' || scenario === 'update-conflict' ? remote : null, error: null };
+            return { data: scenario === 'confirmed' || scenario === 'update-conflict' ? remote
+              : scenario === 'paid' ? { ...remote, status: 'pending_payment', payment_status: 'paid' } : null, error: null };
           },
           async insert() {
             inserts++;
@@ -138,12 +216,13 @@ test('slot conflicts leave the sync queue and confirmed matches are reconciled',
       },
     };
     const result = await syncLocalCustomerData();
-    const isConfirmed = scenario === 'confirmed' || scenario === 'already-confirmed' || scenario === 'update-conflict';
+    const isConfirmed = ['confirmed', 'paid', 'already-confirmed', 'already-paid', 'update-conflict'].includes(scenario);
     const stored = JSON.parse(records.get('life-market-bookings'));
     if (isConfirmed) {
       assert.equal(result.ok, true, scenario);
       assert.equal(stored[0].id, 'remote-id');
-      assert.equal(stored[0].status, 'Confirmed');
+      if (scenario === 'paid' || scenario === 'already-paid') assert.equal(stored[0].paymentStatus, 'paid');
+      else assert.equal(stored[0].status, 'Confirmed');
       assert.equal(events[0].detail.reconciledBookings[0].code, booking.code);
     } else {
       assert.equal(result.ok, false, scenario);
@@ -161,7 +240,7 @@ test('slot conflicts leave the sync queue and confirmed matches are reconciled',
       assert.equal(repeated.ok, false, scenario);
       assert.equal(inserts, 1, scenario);
     }
-    if (scenario === 'already-confirmed') {
+    if (scenario === 'already-confirmed' || scenario === 'already-paid') {
       assert.equal(inserts, 0);
       assert.equal(updates, 0);
     } else if (scenario === 'update-conflict') assert.equal(updates, 1);
@@ -169,11 +248,11 @@ test('slot conflicts leave the sync queue and confirmed matches are reconciled',
   }
 });
 
-test('overlapping booking loads share requests and clear confirmed conflict markers', async (t) => {
+test('overlapping booking loads clear resolved conflict markers without affecting other accounts', async (t) => {
   const oldWindow = globalThis.window;
   t.after(() => { globalThis.window = oldWindow; });
   const records = new Map([
-    ['life-market-booking-sync-conflicts', JSON.stringify(['account-a:LM-confirmed', 'account-a:LM-other'])],
+    ['life-market-booking-sync-conflicts', JSON.stringify(['account-a:LM-confirmed', 'account-a:LM-paid', 'account-a:LM-held', 'account-a:LM-cancelled', 'account-a:LM-refunded', 'account-a:LM-other', 'account-b:LM-cancelled'])],
   ]);
   globalThis.window = {
     localStorage: {
@@ -194,7 +273,13 @@ test('overlapping booking loads share requests and clear confirmed conflict mark
         order() { return this; },
         then(resolve, reject) {
           const result = table === 'bookings'
-            ? gate.then(() => ({ data: [{ id: 'id-1', code: 'LM-confirmed', status: 'confirmed' }], error: null }))
+            ? gate.then(() => ({ data: [
+              { id: 'id-1', code: 'LM-confirmed', status: 'confirmed' },
+              { id: 'id-2', code: 'LM-paid', status: 'pending_payment', payment_status: 'paid' },
+              { id: 'id-3', code: 'LM-held', status: 'pending_payment', payment_status: 'pending', customer_id: 'account-a' },
+              { id: 'id-4', code: 'LM-cancelled', status: 'cancelled', payment_status: 'pending' },
+              { id: 'id-5', code: 'LM-refunded', status: 'pending', payment_status: 'refunded' },
+            ], error: null }))
             : Promise.resolve({ data: [], error: null });
           return result.then(resolve, reject);
         },
@@ -208,8 +293,73 @@ test('overlapping booking loads share requests and clear confirmed conflict mark
   release();
   const results = await Promise.all([first, second]);
   assert.ok(results.every((result) => result.ok && result.data[0].status === 'Confirmed'));
-  assert.deepEqual(calls, ['bookings', 'pros', 'messages']);
-  assert.deepEqual(JSON.parse(records.get('life-market-booking-sync-conflicts')), ['account-a:LM-other']);
+  assert.deepEqual(calls, ['bookings', 'pros', 'messages', 'messages', 'messages', 'messages', 'messages']);
+  assert.deepEqual(JSON.parse(records.get('life-market-booking-sync-conflicts')), ['account-a:LM-other', 'account-b:LM-cancelled']);
+});
+
+test('sync reports only the last slot conflict while preserving other errors and suppression markers', async (t) => {
+  const oldWindow = globalThis.window;
+  const oldCustomEvent = globalThis.CustomEvent;
+  t.after(() => { globalThis.window = oldWindow; globalThis.CustomEvent = oldCustomEvent; });
+  const bookings = Array.from({ length: 10 }, (_, index) => ({
+    code: `LM-${index}`, providerId: 'pro-1', providerName: 'Test Pro', category: 'cleaning',
+    date: '2026-12-20', timeSlot: 'morning', hours: 2, addOns: [], totalAmount: 46.2,
+    status: 'Pending Pro Confirmation', messages: [], preChecklist: [], postChecklist: [],
+  }));
+  bookings.push({ ...bookings[0], code: 'LM-error' });
+  const records = new Map([['life-market-bookings', JSON.stringify(bookings)]]);
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => records.get(key) ?? null,
+      setItem: (key, value) => records.set(key, value),
+    },
+    dispatchEvent() {},
+  };
+  globalThis.CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options?.detail; } };
+  globalThis.accountTestClient = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
+    rpc: async () => ({ data: [], error: null }),
+    from() {
+      return {
+        select() { return this; }, eq() { return this; },
+        async maybeSingle() { return { data: null, error: null }; },
+        async insert(fields) {
+          return fields.code === 'LM-error'
+            ? { error: { message: 'database unavailable' } }
+            : { error: { message: 'pro_slot_taken' }, status: 409 };
+        },
+      };
+    },
+  };
+  const result = await syncLocalCustomerData();
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Booking LM-error: database unavailable/);
+  assert.match(result.error, /Booking LM-9: That Pro was just booked/);
+  assert.doesNotMatch(result.error, /Booking LM-[0-8]: That Pro was just booked/);
+  assert.deepEqual(JSON.parse(records.get('life-market-booking-sync-conflicts')), bookings.slice(0, 10).map((booking) => `account-a:${booking.code}`));
+});
+
+test('unrelated unique errors without a 409 are not reported as slot conflicts', async () => {
+  const booking = {
+    code: 'LM-unique-error', providerId: 'pro-1', providerName: 'Test Pro', category: 'cleaning',
+    date: '2026-12-20', timeSlot: 'morning', hours: 2, addOns: [], totalAmount: 46.2,
+    status: 'Pending Pro Confirmation', preChecklist: [], postChecklist: [],
+  };
+  globalThis.accountTestClient = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
+    rpc: async () => ({ data: [], error: null }),
+    from() {
+      return {
+        select() { return this; }, eq() { return this; },
+        async maybeSingle() { return { data: null, error: null }; },
+        async insert() { return { error: { code: '23505', message: 'unrelated unique constraint' } }; },
+      };
+    },
+  };
+  const result = await saveBooking(booking, false);
+  assert.equal(result.ok, false);
+  assert.notEqual(result.conflict, true);
+  assert.match(result.error, /unrelated unique constraint/);
 });
 
 test('occupied slots are checked before insert and a newly visible matching booking is reconciled', async (t) => {
@@ -226,7 +376,7 @@ test('occupied slots are checked before insert and a newly visible matching book
     globalThis.CustomEvent = originalCustomEvent;
   });
   globalThis.CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options?.detail; } };
-  for (const scenario of ['occupied', 'confirmed', 'pending', 'rpc-error']) {
+  for (const scenario of ['occupied', 'confirmed', 'pending', 'pending_payment', 'rpc-error']) {
     const records = new Map([['life-market-bookings', JSON.stringify([booking])]]);
     globalThis.window = {
       localStorage: {
@@ -254,8 +404,8 @@ test('occupied slots are checked before insert and a newly visible matching book
           async maybeSingle() {
             lookups++;
             return {
-              data: lookups === 2 && (scenario === 'confirmed' || scenario === 'pending')
-                ? { id: 'remote-id', code: booking.code, status: scenario, provider_id: booking.providerId }
+              data: lookups === 2 && (scenario === 'confirmed' || scenario === 'pending' || scenario === 'pending_payment')
+                ? { id: 'remote-id', code: booking.code, status: scenario, customer_id: 'account-a', provider_id: booking.providerId }
                 : null,
               error: null,
             };
@@ -487,7 +637,7 @@ test('PostgREST 409 is not retried by the client or a later sync', async (t) => 
   assert.deepEqual(methods, ['GET', 'SLOT', 'POST', 'GET', 'GET']);
 });
 
-test('suppressed bookings are rechecked without POST and restored when confirmed', async (t) => {
+test('suppressed bookings are rechecked without POST and restored when resolved or owned pending payment', async (t) => {
   const booking = {
     code: 'LM-confirmed-after-conflict', providerId: 'pro-1', providerName: 'Test Pro',
     category: 'cleaning', date: '2026-12-20', timeSlot: 'morning',
@@ -511,6 +661,9 @@ test('suppressed bookings are rechecked without POST and restored when confirmed
   };
   globalThis.CustomEvent = class { constructor(type, options) { this.type = type; this.detail = options?.detail; } };
   let posts = 0;
+  let remoteStatus = 'confirmed';
+  let remotePaymentStatus = 'pending';
+  let remoteHoldExpiresAt;
   globalThis.accountTestClient = {
     auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
     from(table) {
@@ -519,7 +672,7 @@ test('suppressed bookings are rechecked without POST and restored when confirmed
         select() { return this; },
         eq() { return this; },
         async maybeSingle() {
-          return { data: { id: 'remote-id', code: booking.code, provider_id: booking.providerId, status: 'confirmed' }, error: null };
+          return { data: { id: 'remote-id', code: booking.code, customer_id: 'account-a', provider_id: booking.providerId, status: remoteStatus, payment_status: remotePaymentStatus, hold_expires_at: remoteHoldExpiresAt }, error: null };
         },
         async insert() { posts++; return { error: null }; },
       };
@@ -532,6 +685,47 @@ test('suppressed bookings are rechecked without POST and restored when confirmed
   assert.equal(JSON.parse(records.get('life-market-bookings'))[0].status, 'Confirmed');
   assert.deepEqual(JSON.parse(records.get('life-market-booking-sync-conflicts')), ['account-b:LM-other']);
   assert.equal(events[0].detail.reconciledBookings[0].code, booking.code);
+  records.set('life-market-bookings', JSON.stringify([booking]));
+  records.set('life-market-booking-sync-conflicts', JSON.stringify([`account-a:${booking.code}`, 'account-b:LM-other']));
+  remoteStatus = 'pending_payment';
+  remotePaymentStatus = 'paid';
+  const paidResult = await syncLocalCustomerData();
+  assert.equal(paidResult.ok, true);
+  assert.equal(posts, 0);
+  assert.equal(JSON.parse(records.get('life-market-bookings'))[0].paymentStatus, 'paid');
+  assert.deepEqual(JSON.parse(records.get('life-market-booking-sync-conflicts')), ['account-b:LM-other']);
+  assert.equal(events[1].detail.reconciledBookings[0].code, booking.code);
+  records.set('life-market-bookings', JSON.stringify([booking]));
+  records.set('life-market-booking-sync-conflicts', JSON.stringify([`account-a:${booking.code}`, 'account-b:LM-other']));
+  remotePaymentStatus = 'pending';
+  const pendingResult = await syncLocalCustomerData();
+  assert.equal(pendingResult.ok, true);
+  assert.equal(posts, 0);
+  assert.equal(JSON.parse(records.get('life-market-bookings'))[0].pendingPayment, true);
+  assert.deepEqual(JSON.parse(records.get('life-market-booking-sync-conflicts')), ['account-b:LM-other']);
+  assert.equal(events[2].detail.reconciledBookings[0].code, booking.code);
+  records.set('life-market-bookings', JSON.stringify([booking]));
+  records.set('life-market-booking-sync-conflicts', JSON.stringify([`account-a:${booking.code}`, 'account-b:LM-other']));
+  remoteStatus = 'pending';
+  remoteHoldExpiresAt = new Date(Date.now() + 60000).toISOString();
+  assert.equal((await syncLocalCustomerData()).ok, true);
+  assert.equal(posts, 0);
+  assert.equal(JSON.parse(records.get('life-market-bookings'))[0].holdExpiresAt, remoteHoldExpiresAt);
+  assert.deepEqual(JSON.parse(records.get('life-market-booking-sync-conflicts')), ['account-b:LM-other']);
+  assert.equal(events[3].detail.reconciledBookings[0].code, booking.code);
+  for (const [status, paymentStatus] of [['cancelled', 'pending'], ['pending', 'refunded']]) {
+    records.set('life-market-bookings', JSON.stringify([booking]));
+    records.set('life-market-booking-sync-conflicts', JSON.stringify([`account-a:${booking.code}`, 'account-b:LM-other']));
+    remoteStatus = status;
+    remotePaymentStatus = paymentStatus;
+    remoteHoldExpiresAt = undefined;
+    assert.equal((await syncLocalCustomerData()).ok, true);
+    assert.equal(posts, 0);
+    assert.deepEqual(JSON.parse(records.get('life-market-booking-sync-conflicts')), ['account-b:LM-other']);
+    const stored = JSON.parse(records.get('life-market-bookings'))[0];
+    if (status === 'cancelled') assert.equal(stored.status, 'Cancelled');
+    else assert.equal(stored.paymentStatus, 'refunded');
+  }
 });
 
 test('a confirmed booking returns a clean success without insert or update', async () => {

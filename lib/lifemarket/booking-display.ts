@@ -3,7 +3,45 @@ export const SLOT_CONFLICT_MESSAGE =
   'That Pro was just booked or marked unavailable for the selected date and time. Please choose another slot.';
 const ACCOUNT_SYNC_PREFIX = 'Some account data could not sync. Saved data remains available on this device. ';
 
-export function clearConfirmedBookingConflicts(message: string, codes: string[]): string {
+export function isConfirmedOrPaidBooking(booking: {
+  status?: unknown;
+  paymentStatus?: unknown;
+  payment_status?: unknown;
+}): boolean {
+  return booking.status === 'confirmed' || booking.status === 'Confirmed' ||
+    booking.paymentStatus === 'paid' || booking.payment_status === 'paid';
+}
+
+export function isResolvedBookingConflict(booking: {
+  status?: unknown;
+  paymentStatus?: unknown;
+  payment_status?: unknown;
+}): boolean {
+  return isConfirmedOrPaidBooking(booking) ||
+    booking.status === 'cancelled' || booking.status === 'Cancelled' ||
+    booking.paymentStatus === 'refunded' || booking.payment_status === 'refunded';
+}
+
+export function isOwnPendingPaymentBooking(booking: {
+  status?: unknown;
+  pendingPayment?: unknown;
+  customerId?: unknown;
+  customer_id?: unknown;
+  paymentStatus?: unknown;
+  payment_status?: unknown;
+  holdExpiresAt?: unknown;
+  hold_expires_at?: unknown;
+}, userId: string | null): boolean {
+  if (!userId || (booking.customerId ?? booking.customer_id) !== userId) return false;
+  if (booking.status === 'pending_payment' ||
+      (booking.status === 'Pending Pro Confirmation' && booking.pendingPayment === true)) return true;
+  const hold = booking.holdExpiresAt ?? booking.hold_expires_at;
+  return (booking.status === 'pending' || booking.status === 'Pending Pro Confirmation') &&
+    (booking.paymentStatus ?? booking.payment_status) === 'pending' &&
+    typeof hold === 'string' && Date.parse(hold) > Date.now();
+}
+
+export function clearResolvedBookingConflicts(message: string, codes: string[]): string {
   if (!message.startsWith(ACCOUNT_SYNC_PREFIX)) return message;
   let remaining = message.slice(ACCOUNT_SYNC_PREFIX.length);
   for (const code of codes) {

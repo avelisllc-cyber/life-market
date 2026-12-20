@@ -48,22 +48,34 @@ test('rejects mismatched charges and missing operation metadata', async () => {
   await assert.rejects(missing.run(), /missing its admin operation/);
 });
 
+test('does not report success when the persisted refund state is unknown', async () => {
+  const stripe = { charges: { async retrieve() { return { currency: 'usd', payment_intent: 'pi_123', amount_refunded: 100 }; } } };
+  const service = { async rpc() { return { data: null, error: null }; } };
+  await assert.rejects(syncAdminRefund(stripe, service, { ...refund, status: 'succeeded' }), /persisted refund state/);
+});
+
 function refundFixture({ pending = null, remaining = 10000, createdAt = new Date().toISOString(), refundId = null } = {}) {
   const calls = [];
+  let refundedCents = 10000 - remaining;
   const intent = { id: 'pi_123', livemode: false, currency: 'usd', status: 'succeeded', amount_received: 10000, latest_charge: 'ch_123' };
   const stripe = {
     paymentIntents: { async retrieve() { return intent; } },
-    charges: { async retrieve() { return { currency: 'usd', payment_intent: 'pi_123', amount_captured: 10000, amount_refunded: 10000 - remaining }; } },
+    charges: { async retrieve() { return { currency: 'usd', payment_intent: 'pi_123', amount_captured: 10000, amount_refunded: refundedCents }; } },
     refunds: {
-      async create(params, options) { calls.push({ params, options }); return { ...refund, status: 'succeeded' }; },
-      async retrieve(id) { calls.push({ retrieve: id }); return { ...refund, status: 'pending' }; },
+      async create(params, options) {
+        calls.push({ params, options });
+        const amount = params.amount ?? (10000 - refundedCents);
+        refundedCents += amount;
+        return { ...refund, amount, status: 'succeeded' };
+      },
+      async retrieve(id) { calls.push({ retrieve: id }); return { ...refund, amount: pending?.amount_cents ?? 0, status: 'pending' }; },
     },
   };
   const service = {
     from() { return { select() { return { eq() { return this; }, async maybeSingle() { return { data: pending, error: null }; } }; } }; },
     async rpc(name, args) {
       calls.push({ name, args });
-      if (name === 'start_admin_booking_refund') return { data: { id: 'operation-123', created_at: createdAt, stripe_refund_id: refundId }, error: null };
+      if (name === 'start_admin_booking_refund' || name === 'start_admin_partial_refund') return { data: { id: 'operation-123', created_at: createdAt, stripe_refund_id: refundId }, error: null };
       return { data: args.p_state, error: null };
     },
   };
@@ -76,6 +88,7 @@ test('full and partial refunds use the durable operation id and requested cents'
     const f = refundFixture();
     const result = await executeAdminRefund(f.stripe, f.service, f.booking, 'admin-1', action, cents, false);
     assert.equal(result.status, 200);
+    assert.equal(result.refundState, 'succeeded');
     const request = f.calls.find((call) => call.params);
     assert.equal(request.options.idempotencyKey, 'admin-refund-operation-123');
     assert.equal(request.params.payment_intent, 'pi_123');
@@ -86,9 +99,45 @@ test('full and partial refunds use the durable operation id and requested cents'
 });
 
 test('rejects excessive refunds and does not create another action', async () => {
-  const f = refundFixture({ remaining: 100 });
-  const result = await executeAdminRefund(f.stripe, f.service, f.booking, 'admin-1', 'partial_refund', 101, false);
+  for (const cents of [100, 101]) {
+    const f = refundFixture({ remaining: 100 });
+    const result = await executeAdminRefund(f.stripe, f.service, f.booking, 'admin-1', 'partial_refund', cents, false);
+    assert.equal(result.status, 400);
+    assert.equal(f.calls.length, 0);
+  }
+  const f = refundFixture();
+  f.booking.refunded_amount = 90;
+  const result = await executeAdminRefund(f.stripe, f.service, f.booking, 'admin-1', 'partial_refund', 1000, false);
+  assert.equal(result.status, 400);
+  assert.equal(f.calls.length, 0);
+});
+
+test('stores the optional reason internally without sending it to Stripe', async () => {
+  const f = refundFixture();
+  const result = await executeAdminRefund(f.stripe, f.service, f.booking, 'admin-1', 'partial_refund', 1250, false, 'Service issue');
+  assert.equal(result.status, 200);
+  assert.equal(f.calls[0].name, 'start_admin_partial_refund');
+  assert.equal(f.calls[0].args.p_reason, 'Service issue');
+  const request = f.calls.find((call) => call.params);
+  assert.equal(request.params.amount, 1250);
+  assert.equal(result.refundAmountCents, 1250);
+  assert.equal(result.refundedAmountCents, 1250);
+  assert.equal(result.remainingAmountCents, 8750);
+  assert.ok(!JSON.stringify(request.params).includes('Service issue'));
+});
+
+test('rejects a Stripe refund amount that differs from the submitted amount', async () => {
+  const f = refundFixture();
+  f.stripe.refunds.create = async () => ({ ...refund, amount: 1200, status: 'succeeded' });
+  await assert.rejects(executeAdminRefund(f.stripe, f.service, f.booking, 'admin-1', 'partial_refund', 1250, false), /amount does not match/);
+  assert.ok(!f.calls.some((call) => call.name === 'finish_admin_booking_refund'));
+});
+
+test('reports an already refunded Stripe payment as a conflict without creating an operation', async () => {
+  const f = refundFixture({ remaining: 0 });
+  const result = await executeAdminRefund(f.stripe, f.service, f.booking, 'admin-1', 'full_refund', null, false);
   assert.equal(result.status, 409);
+  assert.match(result.message, /already fully refunded/);
   assert.equal(f.calls.length, 0);
 });
 
@@ -97,6 +146,8 @@ test('retries an existing refund without issuing a second Stripe refund', async 
   const f = refundFixture({ pending, refundId: 're_existing' });
   const result = await executeAdminRefund(f.stripe, f.service, f.booking, 'admin-1', 'partial_refund', 500, false);
   assert.equal(result.status, 200);
+  assert.equal(result.refundState, 'pending');
+  assert.equal(result.refundedAmountCents, undefined);
   assert.match(result.message, /pending/);
   assert.ok(f.calls.some((call) => call.retrieve === 're_existing'));
   assert.ok(!f.calls.some((call) => call.params));

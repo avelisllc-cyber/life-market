@@ -22,9 +22,13 @@ The Admin Console is available only to authenticated users whose `profiles.role`
 is `admin`, or whose email is on the configured admin allowlist. The role is
 checked on the server and revalidated in the browser after authentication or
 profile changes. Overview quick actions open the corresponding console tabs.
-The Bookings & Disputes tab has separate bookings and disputes sections and reads
+The Bookings & Disputes tab has separate bookings and dispute-case sections and reads
 booking snapshots and related Pro and account profiles under the admin RLS policies in `phase_e_schema_rls.sql` and
-`phase_f_admin_email_access.sql`. Dispute status and detailed checkout amounts
+`phase_f_admin_email_access.sql`. Dispute case rows link to `/disputes/[id]`;
+case participants and private evidence are protected by `phase_w_dispute_center.sql`.
+Selected booking messages are saved as immutable case snapshots; admins can
+review the complete linked thread in read-only mode.
+Dispute status and detailed checkout amounts
 are loaded separately, so bookings remain visible if the columns in
 `admin_console_enhancement.sql` or `phase_l_checkout_commission.sql` are missing.
 Dispute actions are unavailable until dispute status can be loaded. Booking data

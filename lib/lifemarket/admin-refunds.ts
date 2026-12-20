@@ -3,11 +3,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 type RefundBooking = { id: string; total_amount: number | string; refunded_amount: number | string | null; stripe_payment_intent_id: string };
 type RefundAction = 'full_refund' | 'partial_refund';
+type RefundState = 'succeeded' | 'pending' | 'failed';
+type RefundSyncResult = { state: RefundState; refundedCents: number | null };
 
 export async function executeAdminRefund(
   stripe: Stripe, service: SupabaseClient, booking: RefundBooking,
   adminId: string, action: RefundAction, cents: number | null, live: boolean,
-): Promise<{ status: number; message: string }> {
+  reason: string | null = null,
+): Promise<{ status: number; message: string; refundState?: RefundState; refundAmountCents?: number; refundedAmountCents?: number; remainingAmountCents?: number }> {
   if ((action === 'full_refund' && cents !== null) ||
     (action === 'partial_refund' && (cents === null || !Number.isSafeInteger(cents) || cents <= 0))) {
     return { status: 400, message: 'Invalid refund amount.' };
@@ -25,18 +28,34 @@ export async function executeAdminRefund(
     return { status: 409, message: `Booking ${booking.id} has a different pending refund; retry that action first.` };
   }
   if (!pending) {
+    if (cents !== null) {
+      const totalCents = Math.round(Number(booking.total_amount) * 100);
+      const refundedCents = booking.refunded_amount === null ? NaN : Math.round(Number(booking.refunded_amount) * 100);
+      if (!Number.isSafeInteger(totalCents) || !Number.isSafeInteger(refundedCents) || refundedCents < 0 || refundedCents > totalCents) {
+        return { status: 409, message: 'The booking refund balance is unavailable. Refresh before retrying.' };
+      }
+      if (cents >= totalCents - refundedCents) {
+        return { status: 400, message: 'A partial refund must be less than the remaining booking payment.' };
+      }
+    }
     const chargeId = typeof intent.latest_charge === 'string' ? intent.latest_charge : intent.latest_charge.id;
     const charge = await stripe.charges.retrieve(chargeId);
     const remaining = charge.amount_captured - charge.amount_refunded;
-    if (remaining <= 0 || (cents !== null && cents > remaining)) {
-      return { status: 409, message: 'The requested refund exceeds the remaining Stripe payment.' };
+    if (remaining <= 0) {
+      return { status: 409, message: 'This payment is already fully refunded in Stripe. Refresh the booking before retrying.' };
+    }
+    if (cents !== null && cents >= remaining) {
+      return { status: 400, message: 'A partial refund must be less than the remaining Stripe payment.' };
     }
   }
-  const { data: operation, error: startError } = await service.rpc('start_admin_booking_refund', {
-    p_booking_id: booking.id, p_admin_id: adminId, p_action: action,
+  const operationArgs = {
+    p_booking_id: booking.id, p_admin_id: adminId,
     p_amount_cents: cents, p_payment_intent_id: intent.id,
     p_expected_refunded_cents: Math.round(Number(booking.refunded_amount ?? 0) * 100),
-  });
+  };
+  const { data: operation, error: startError } = action === 'partial_refund'
+    ? await service.rpc('start_admin_partial_refund', { ...operationArgs, p_reason: reason })
+    : await service.rpc('start_admin_booking_refund', { ...operationArgs, p_action: action });
   if (startError || !operation) return { status: 409, message: `Could not reserve refund: ${startError?.message ?? 'No operation returned.'}` };
   if (!operation.stripe_refund_id && Date.now() - Date.parse(operation.created_at) > 23 * 60 * 60 * 1000) {
     return { status: 409, message: `Booking ${booking.id}: refund outcome is unresolved and too old to retry safely. Reconcile it in Stripe before proceeding.` };
@@ -60,14 +79,27 @@ export async function executeAdminRefund(
     }
     throw error;
   }
-  const state = await syncAdminRefund(stripe, service, refund);
+  if (action === 'partial_refund' && refund.amount !== cents) {
+    throw new Error('Stripe refund amount does not match the requested partial refund.');
+  }
+  const { state, refundedCents } = await syncAdminRefundDetails(stripe, service, refund);
   const message = state === 'succeeded' ? 'Stripe refund succeeded.'
     : state === 'failed' ? 'Stripe refund failed; no refund is recorded as successful.'
     : 'Stripe refund is pending; retry this action to refresh its status.';
-  return { status: state === 'failed' ? 409 : 200, message: `Booking ${booking.id}: ${message}` };
+  const totalCents = Math.round(Number(booking.total_amount) * 100);
+  const confirmedAmounts = action === 'partial_refund' && state === 'succeeded' && refund.status === 'succeeded' &&
+    refundedCents !== null && cents !== null && Number.isSafeInteger(totalCents) &&
+    Number.isSafeInteger(refundedCents) && refundedCents >= cents && refundedCents <= totalCents
+    ? { refundAmountCents: cents, refundedAmountCents: refundedCents, remainingAmountCents: totalCents - refundedCents }
+    : {};
+  return { status: state === 'failed' ? 409 : 200, message: `Booking ${booking.id}: ${message}`, refundState: state, ...confirmedAmounts };
 }
 
-export async function syncAdminRefund(stripe: Stripe, service: SupabaseClient, refund: Stripe.Refund): Promise<string> {
+export async function syncAdminRefund(stripe: Stripe, service: SupabaseClient, refund: Stripe.Refund): Promise<RefundState> {
+  return (await syncAdminRefundDetails(stripe, service, refund)).state;
+}
+
+async function syncAdminRefundDetails(stripe: Stripe, service: SupabaseClient, refund: Stripe.Refund): Promise<RefundSyncResult> {
   const operationId = refund.metadata?.admin_refund_operation_id;
   const paymentIntentId = typeof refund.payment_intent === 'string' ? refund.payment_intent : refund.payment_intent?.id;
   if (!operationId || !paymentIntentId) throw new Error('Stripe refund is missing its admin operation or payment intent.');
@@ -89,5 +121,8 @@ export async function syncAdminRefund(stripe: Stripe, service: SupabaseClient, r
     p_refund_id: refund.id, p_state: state, p_refunded_cents: refundedCents,
   });
   if (error) throw new Error(`Could not persist Stripe refund: ${error.message}`);
-  return String(data);
+  if (data !== 'succeeded' && data !== 'pending' && data !== 'failed') {
+    throw new Error('Could not confirm the persisted refund state.');
+  }
+  return { state: data, refundedCents };
 }

@@ -9,10 +9,12 @@ import { useCommissionRates } from './use-commission-rates';
 import { LEGAL_VERSION } from '@/lib/lifemarket/legal';
 import { useLanguage } from './language-provider';
 import { translateKnown } from '@/lib/lifemarket/translations';
-import { clearConfirmedBookingConflicts, findNotificationBooking, isCustomerBooking, isLegacyDemoBooking, SLOT_CONFLICT_MESSAGE, visibleBookingNotifications } from '@/lib/lifemarket/booking-display';
+import { clearResolvedBookingConflicts, findNotificationBooking, isOwnPendingPaymentBooking, isResolvedBookingConflict, isCustomerBooking, isLegacyDemoBooking, SLOT_CONFLICT_MESSAGE, visibleBookingNotifications } from '@/lib/lifemarket/booking-display';
 import { isDisplayablePro, loadApprovedMarketplacePros, normalizeEarnedProBadge } from '@/lib/lifemarket/pro-display';
+import { backgroundCheckDisclosure } from '@/lib/lifemarket/background-check';
+import type { BackgroundCheckStatus } from '@/types/lifemarket';
 import { bookingRestriction, loadPlatformSettings } from '@/lib/lifemarket/platform-settings';
-import { runCheckoutOnce, scheduleCheckoutConfig } from '@/lib/lifemarket/checkout';
+import { checkoutConfigState, runCheckoutOnce, scheduleCheckoutConfig, syncCheckoutSession } from '@/lib/lifemarket/checkout';
 import {
   type ChatMessage,
   type ChecklistItem,
@@ -86,6 +88,19 @@ interface CategoryInfo {
   name: string;
   subtitle: string;
   startingPrice: number;
+}
+
+function BackgroundVerificationDisclosure({ provider }: { provider: Provider }) {
+  const completed = provider.background_check_status === 'completed';
+  return (
+    <div className="mt-2 space-y-1 text-[11px] leading-relaxed text-slate-600">
+      <p>
+        {backgroundCheckDisclosure(provider.background_check_status)}
+      </p>
+      {completed && <p>Background check date: {provider.background_check_checked_at ? new Date(provider.background_check_checked_at).toLocaleDateString() : 'Not recorded'}</p>}
+      <p>Gold Pro is the highest badge tier. Maintaining required licenses and insurance is the Pro&apos;s responsibility.</p>
+    </div>
+  );
 }
 
 const CATEGORIES: CategoryInfo[] = [
@@ -176,6 +191,8 @@ interface Provider {
   badge_tier?: string | null;
   trust_score?: number;
   background_checked: boolean;
+  background_check_status?: BackgroundCheckStatus | null;
+  background_check_checked_at?: string | null;
   insured: boolean;
   custom_addons?: AddOn[];
   portfolio?: PortfolioItem[];
@@ -401,6 +418,8 @@ interface LocalBooking {
   proPayoutAmount?: number;
   paymentMode?: 'stripe' | 'stripe_test' | 'preview';
   paymentStatus?: PaymentStatus;
+  pendingPayment?: boolean;
+  holdExpiresAt?: string;
   cancelledAt?: string;
   cancelledBy?: string;
   cancellationFee?: number;
@@ -1031,7 +1050,8 @@ interface DbProviderRow {
   badge_review_count?: number | null;
   badge_tier?: string | null;
   trust_score?: number | null;
-  background_check_status?: string | null;
+  background_check_status?: BackgroundCheckStatus | null;
+  background_check_checked_at?: string | null;
   portfolio?: PortfolioItem[] | null;
 }
 
@@ -1086,7 +1106,9 @@ function normalizeDbProvider(row: DbProviderRow): Provider {
     badge_review_count: row.review_count ?? 0,
     badge_tier: row.badge_tier ?? undefined,
     trust_score: row.trust_score ?? undefined,
-    background_checked: row.background_check_status === 'clear',
+    background_checked: row.background_check_status === 'completed',
+    background_check_status: row.background_check_status ?? null,
+    background_check_checked_at: row.background_check_checked_at ?? null,
     insured: row.insurance_verified ?? false,
     portfolio: storedPortfolio(row.id, row.portfolio ?? []),
   };
@@ -1179,7 +1201,7 @@ export default function HomePage() {
   const accountUserIdRef = useRef<string | null>(null);
   const accountProIdsRef = useRef<string[]>([]);
   const conflictNoticeCodeRef = useRef<string | null>(null);
-  const verifiedConfirmedCodesRef = useRef(new Set<string>());
+  const verifiedResolvedCodesRef = useRef(new Set<string>());
   const [addressLabel, setAddressLabel] = useState('');
   const [addressStreet, setAddressStreet] = useState('');
   const [addressCity, setAddressCity] = useState('');
@@ -1216,8 +1238,10 @@ export default function HomePage() {
   const [isCheckoutLoading, setIsCheckoutLoading] = useState(false);
   const [checkoutMode, setCheckoutMode] = useState<'loading' | 'preview' | 'stripe' | 'error'>('loading');
   const [checkoutError, setCheckoutError] = useState('');
+  const [checkoutWarning, setCheckoutWarning] = useState('');
   const checkoutInFlightRef = useRef(false);
   const pendingCheckoutRef = useRef<LocalBooking | null>(null);
+  const [bookingReview, setBookingReview] = useState<{ booking: LocalBooking; holdExpiresAt: string } | null>(null);
   const [isBookingOpen, setIsBookingOpen] = useState(false);
   const [isStorefrontOpen, setIsStorefrontOpen] = useState(false);
   const [isBookingsOpen, setIsBookingsOpen] = useState(false);
@@ -1235,16 +1259,18 @@ export default function HomePage() {
   useEffect(() => {
     return scheduleCheckoutConfig(
       async (response, signal) => {
-        if (!response.ok) throw new Error('Checkout configuration unavailable.');
-        const data = await response.json() as { mode: 'preview' | 'stripe'; ready: boolean; error?: string };
+        const data: unknown = await response.json();
         if (!signal.aborted) {
-          if (!data.ready) throw new Error(data.error ?? 'Checkout configuration unavailable.');
-          setCheckoutMode(data.mode);
+          const state = checkoutConfigState(data, response.ok);
+          setCheckoutError(state.error);
+          setCheckoutWarning(state.warning);
+          setCheckoutMode(state.mode);
         }
       },
       (error) => {
-        console.error('Could not load checkout configuration:', error);
+        console.warn('Could not load checkout configuration:', error);
         setCheckoutError(error instanceof Error ? error.message : 'Checkout configuration unavailable.');
+        setCheckoutWarning('');
         setCheckoutMode('error');
       },
     );
@@ -1301,7 +1327,7 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (!isBookingOpen || !selectedProId) return;
+    if (!isBookingOpen || !selectedProId || bookingReview) return;
     let cancelled = false;
     void loadProAvailability(selectedProId, bookingWindow.min, bookingWindow.max)
       .catch(() => EMPTY_AVAILABILITY)
@@ -1321,7 +1347,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, [isBookingOpen, selectedProId, availabilityTick, bookingWindow]);
+  }, [isBookingOpen, selectedProId, availabilityTick, bookingWindow, bookingReview]);
 
   function commitBookings(next: LocalBooking[], notify = true) {
     const normalized = normalizeBookingIdentities(next);
@@ -1330,16 +1356,23 @@ export default function HomePage() {
     writeLocalBookings(normalized, notify);
   }
 
-  function clearConfirmedConflictNotices(verified: BookingData[]) {
-    const codes = verified.filter((booking) => booking.status === 'Confirmed').map((booking) => booking.code);
+  function clearResolvedConflictNotices(verified: BookingData[], fullSnapshot = false) {
+    if (fullSnapshot) verifiedResolvedCodesRef.current.clear();
+    const codes = verified.filter((booking) =>
+      isResolvedBookingConflict(booking) || isOwnPendingPaymentBooking(booking, accountUserIdRef.current))
+      .map((booking) => booking.code);
+    const resolved = new Set(codes);
+    for (const booking of verified) {
+      if (!resolved.has(booking.code)) verifiedResolvedCodesRef.current.delete(booking.code);
+    }
     if (codes.length === 0) return;
-    for (const code of codes) verifiedConfirmedCodesRef.current.add(code);
+    for (const code of codes) verifiedResolvedCodesRef.current.add(code);
     const clearDirectConflict = conflictNoticeCodeRef.current !== null &&
       codes.includes(conflictNoticeCodeRef.current);
     if (clearDirectConflict) conflictNoticeCodeRef.current = null;
     setStatusMsg((message) => clearDirectConflict && message === SLOT_CONFLICT_MESSAGE
       ? ''
-      : clearConfirmedBookingConflicts(message, codes));
+      : clearResolvedBookingConflicts(message, codes));
   }
 
   function localBookingsForMode(
@@ -1558,7 +1591,7 @@ export default function HomePage() {
       setAccountAuthReady(true);
       if (accountUserIdRef.current === userId) return;
       accountUserIdRef.current = userId;
-      verifiedConfirmedCodesRef.current.clear();
+      verifiedResolvedCodesRef.current.clear();
       accountProIdsRef.current = [];
       setAccountUserId(userId);
       setAccountCollectionsLoading(Boolean(userId));
@@ -1670,7 +1703,7 @@ export default function HomePage() {
       ].filter(Boolean)[0];
       if (syncError) {
         const notice = `Some account data could not sync. Saved data remains available on this device. ${syncError}`;
-        const unresolved = clearConfirmedBookingConflicts(notice, [...verifiedConfirmedCodesRef.current]);
+        const unresolved = clearResolvedBookingConflicts(notice, [...verifiedResolvedCodesRef.current]);
         if (unresolved) setStatusMsg(unresolved);
       }
     }
@@ -1897,23 +1930,66 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
+    if (!accountAuthReady) return;
     const params = new URLSearchParams(window.location.search);
     const checkout = params.get('checkout');
     if (checkout !== 'success' && checkout !== 'cancelled') return;
 
     const sessionId = params.get('session_id');
-    const timer = setTimeout(() => {
-      setStatusMsg(
-        checkout === 'success'
-          ? `Returned from Stripe. Payment and booking confirmation will appear in My Bookings after verification.${
-              sessionId ? ` Checkout Session: ${sessionId}` : ''
-            }`
-          : 'Stripe checkout cancelled. No payment was taken. Resume it in My Bookings before it expires.'
-      );
-      window.history.replaceState({}, '', window.location.pathname);
+    const controller = new AbortController();
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (checkout === 'cancelled') {
+        setStatusMsg('Stripe checkout cancelled. No payment was taken. Resume it in My Bookings before it expires.');
+        const url = new URL(window.location.href);
+        url.searchParams.delete('checkout');
+        url.searchParams.delete('session_id');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+        return;
+      }
+      if (!sessionId) {
+        setStatusMsg('The checkout session is missing. Contact support to verify your payment.');
+        return;
+      }
+      if (!accountUserId) {
+        setStatusMsg('Sign in to verify your Stripe payment.');
+        return;
+      }
+      void (async () => {
+        try {
+          const session = await getSupabaseClient()?.auth.getSession();
+          const token = session?.data.session?.access_token;
+          if (!token || session?.data.session?.user.id !== accountUserId) throw new Error('Sign in again to verify your payment.');
+          const status = await syncCheckoutSession(sessionId, token, controller.signal);
+          if (!active) return;
+          if (status === 'pending') {
+            setStatusMsg('Stripe has not confirmed the payment yet. Reload this page to check again.');
+            return;
+          }
+          setStatusMsg('Payment verified. Your booking is confirmed.');
+          const url = new URL(window.location.href);
+          if (url.searchParams.get('session_id') === sessionId) {
+            url.searchParams.delete('checkout');
+            url.searchParams.delete('session_id');
+            window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+          }
+          try {
+            await loadBookings();
+          } catch (error) {
+            console.error('Payment was verified, but bookings could not be refreshed:', error);
+            if (active) setStatusMsg('Payment verified. Bookings could not refresh; reload this page.');
+            return;
+          }
+          if (active) window.dispatchEvent(new CustomEvent('life-market:bookings-change'));
+        } catch (error) {
+          if (!active) return;
+          console.error('Could not verify the returned Stripe checkout:', error);
+          setStatusMsg(`Payment could not be verified: ${error instanceof Error ? error.message : 'Unknown error'} Reload this page to retry.`);
+        }
+      })();
     }, 0);
-    return () => clearTimeout(timer);
-  }, []);
+    return () => { active = false; controller.abort(); window.clearTimeout(timer); };
+  }, [accountAuthReady, accountUserId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1946,7 +2022,7 @@ export default function HomePage() {
           );
         }
         const remote = await loadBookings();
-        if (remote.ok && remote.mode === 'supabase') clearConfirmedConflictNotices(remote.data ?? []);
+        if (remote.ok && remote.mode === 'supabase') clearResolvedConflictNotices(remote.data ?? [], true);
         const local = localBookingsForMode(
           remote.mode,
           readLocalBookings() as LocalBooking[]
@@ -2017,7 +2093,7 @@ export default function HomePage() {
         : undefined;
       if (detail?.skipReload) return;
       if (detail?.removedBookingCodes?.length || detail?.reconciledBookings?.length) {
-        clearConfirmedConflictNotices(detail.reconciledBookings ?? []);
+        clearResolvedConflictNotices(detail.reconciledBookings ?? []);
         const replaced = new Set([
           ...(detail.removedBookingCodes ?? []),
           ...(detail.reconciledBookings ?? []).map((booking) => booking.code),
@@ -2028,7 +2104,7 @@ export default function HomePage() {
         ), false);
       }
       void loadBookings().then((result) => {
-        if (result.ok && result.mode === 'supabase') clearConfirmedConflictNotices(result.data ?? []);
+        if (result.ok && result.mode === 'supabase') clearResolvedConflictNotices(result.data ?? [], true);
         const merged = mergeVerifiedPayments(mergeBookingLists(
           result.data ?? [],
           localBookingsForMode(result.mode, readLocalBookings() as LocalBooking[]),
@@ -2406,6 +2482,8 @@ export default function HomePage() {
     setAlternateDate('');
     setAlternateTimeSlot('');
     setConfirmedBooking(null);
+    pendingCheckoutRef.current = null;
+    setBookingReview(null);
     setIsBookingOpen(true);
   }, [savedAddresses, selectedAddressId, profileDefaultZip, zipFilter]);
 
@@ -2750,7 +2828,7 @@ export default function HomePage() {
     );
   }
 
-  async function beginStripeCheckout(booking: LocalBooking, pro: Provider, quote: Quote) {
+  async function beginStripeCheckout(booking: LocalBooking) {
     const supabase = getSupabaseClient();
     const sessionResult = await supabase?.auth.getSession();
     const token = sessionResult?.data.session?.access_token;
@@ -2758,19 +2836,57 @@ export default function HomePage() {
     const response = await fetch('/api/checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        bookingCode: booking.code,
-        providerId: pro.id,
-        hourlyRate: Number(pro.hourly_rate),
-        hours: booking.hours,
-        addOns: quote.selectedAddOns,
-      }),
+      body: JSON.stringify({ bookingId: booking.id }),
     });
     const data = await response.json() as { mode?: string; url?: string; error?: string };
     if (!response.ok || data.mode !== 'stripe' || !data.url) {
       throw new Error(data.error ?? 'Could not start Stripe checkout.');
     }
     window.location.assign(data.url);
+  }
+
+  async function reserveBooking(booking: LocalBooking, pro: Provider, quote: Quote) {
+    const sessionResult = await getSupabaseClient()?.auth.getSession();
+    const token = sessionResult?.data.session?.access_token;
+    if (!token) throw new Error('Sign in before booking.');
+    const response = await fetch('/api/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        bookingCode: booking.code, providerId: pro.id, hourlyRate: Number(pro.hourly_rate),
+        hours: booking.hours, addOns: quote.selectedAddOns,
+        booking: {
+          date: booking.date, timeSlot: booking.timeSlot,
+          alternateDate: booking.alternateDate, alternateTimeSlot: booking.alternateTimeSlot,
+          customerName: booking.customerName, customerEmail: booking.customerEmail,
+          customerAddress: booking.customerAddress, customerCity: booking.customerCity,
+          customerZip: booking.customerZip, savedAddressId: booking.savedAddressId,
+          totalAmount: booking.totalAmount, legalAcknowledged: true,
+          checklistState: { preChecklist: booking.preChecklist, postChecklist: booking.postChecklist, serviceProof: booking.serviceProof },
+        },
+      }),
+    });
+    const data = await response.json() as { bookingId?: string; holdExpiresAt?: string; error?: string };
+    if (!response.ok || !data.bookingId || !data.holdExpiresAt) {
+      if (response.status === 409) {
+        pendingCheckoutRef.current = null;
+        setAvailabilityTick((tick) => tick + 1);
+      }
+      throw new Error(data.error ?? 'Could not reserve the booking.');
+    }
+    const reserved = { ...booking, id: data.bookingId };
+    pendingCheckoutRef.current = reserved;
+    if (reserved.messages[0]) {
+      const message = reserved.messages[0];
+      const result = await sendMessage(reserved.code, 'customer', message.text,
+        message.hasMaskedContact ?? false, message.attachments, message.id);
+      if (!result.ok || result.mode !== 'supabase') {
+        throw new Error(`Booking reserved, but the message could not sync: ${result.error ?? 'Please sign in again.'}`);
+      }
+    }
+    setStatusMsg('');
+    setBookingReview({ booking: reserved, holdExpiresAt: data.holdExpiresAt });
+    commitBookings(mergeBookingLists(bookingsRef.current, [reserved]));
   }
 
   async function runCheckoutAction(action: () => Promise<boolean>, fallback: string) {
@@ -2833,11 +2949,20 @@ export default function HomePage() {
         if (checkoutMode === 'stripe' && pending.providerId === selectedPro.id &&
             pending.date === preferredDate && pending.timeSlot === preferredTimeSlot &&
             pending.hours === hours && pending.totalAmount === selectedQuote.totalAmount &&
-            pending.addOns.join('\n') === selectedQuote.selectedAddOns.map((item) => item.label).join('\n')) {
-          await beginStripeCheckout(pending, selectedPro, selectedQuote);
-          return true;
+            pending.addOns.join('\n') === selectedQuote.selectedAddOns.map((item) => item.label).join('\n') &&
+            (pending.customerAddress ?? '') === customerAddress.trim() &&
+            pending.customerCity === (customerCity.trim() || 'Los Angeles') &&
+            pending.customerZip === bookingZip && pending.customerName === customerName.trim() &&
+            pending.customerEmail === customerEmail.trim() && pending.alternateDate === alternateDate &&
+            pending.alternateTimeSlot === alternateTimeSlot &&
+            (pending.savedAddressId ?? '') === selectedAddressId &&
+            (pending.messages[0]?.text ?? '') === inAppMessage &&
+            JSON.stringify(pending.messages[0]?.attachments ?? []) === JSON.stringify(bookingDraftAttachments)) {
+          await reserveBooking(pending, selectedPro, selectedQuote);
+          return false;
         }
-        pendingCheckoutRef.current = null;
+        setStatusMsg('A checkout may already be reserved. Restore its details or resume it in My Bookings.');
+        return false;
       }
       const settingsClient = getSupabaseClient();
       if (settingsClient) {
@@ -2860,7 +2985,8 @@ export default function HomePage() {
         selectedPro.id
       );
       setLoadedAvailability({ proId: selectedPro.id, data: freshAvailability });
-      if (slotState(freshAvailability, preferredDate, preferredTimeSlot) !== 'open') {
+      const preferredState = slotState(freshAvailability, preferredDate, preferredTimeSlot);
+      if (preferredState === 'blocked' || (checkoutMode === 'preview' && preferredState === 'booked')) {
         setStatusMsg('That date and time is no longer available for this Pro. Please choose another open slot.');
         return false;
       }
@@ -2962,6 +3088,12 @@ export default function HomePage() {
         serviceProof: {},
       };
 
+      if (checkoutMode === 'stripe') {
+        pendingCheckoutRef.current = booking;
+        await reserveBooking(booking, selectedPro, selectedQuote);
+        return false;
+      }
+
       commitBookings(mergeBookingLists(bookings, [booking]));
       const saveResult = await saveBooking(booking as unknown as BookingData);
       if (saveResult.conflict) {
@@ -2971,7 +3103,7 @@ export default function HomePage() {
         setAvailabilityTick((tick) => tick + 1);
         return false;
       }
-      if (!saveResult.ok || (checkoutMode === 'stripe' && saveResult.mode !== 'supabase')) {
+      if (!saveResult.ok) {
         commitBookings(bookingsRef.current.filter((item) => item.id !== booking.id));
         setStatusMsg(`Booking could not sync: ${saveResult.error ?? 'Sign in and try again.'}`);
         return false;
@@ -2997,11 +3129,6 @@ export default function HomePage() {
         }
       }
 
-      if (checkoutMode === 'stripe') {
-        pendingCheckoutRef.current = booking;
-        await beginStripeCheckout(booking, selectedPro, selectedQuote);
-        return true;
-      }
       recordNotification('booking', 'Test booking confirmed', `Your test booking for ${booking.providerName} is saved. No payment was taken.`, { bookingId: booking.id, bookingCode: booking.code });
       setConfirmedBooking(booking);
       setStatusMsg('');
@@ -3301,7 +3428,8 @@ export default function HomePage() {
                               </span>
                             </div>
 
-                            {booking.status === 'Pending Pro Confirmation' && (
+                            {booking.status === 'Pending Pro Confirmation' &&
+                              !(booking.paymentMode === 'stripe' && booking.paymentStatus === 'pending') && (
                               <div className="mt-3 grid gap-2 sm:grid-cols-2">
                                 <button
                                   type="button"
@@ -3343,7 +3471,12 @@ export default function HomePage() {
                               </div>
                             )}
 
-                            {booking.status === 'Pending Pro Confirmation' && (
+                            {booking.status === 'Pending Pro Confirmation' &&
+                              booking.paymentMode === 'stripe' && booking.paymentStatus === 'pending' && (
+                              <p className="mt-3 text-sm font-semibold text-amber-800">{t('Waiting for customer payment')}</p>
+                            )}
+                            {booking.status === 'Pending Pro Confirmation' &&
+                              !(booking.paymentMode === 'stripe' && booking.paymentStatus === 'pending') && (
                               <button
                                 type="button"
                                 onClick={() => acceptBooking(booking.code)}
@@ -3360,6 +3493,14 @@ export default function HomePage() {
                               >
                                 {t('Mark as Completed')}
                               </button>
+                            )}
+                            {isSupabaseConfigured && booking.id && (
+                              <a
+                                href={`/disputes?bookingId=${encodeURIComponent(booking.id)}`}
+                                className="mt-3 block w-full rounded-xl border border-amber-300 bg-amber-50 py-2.5 text-center text-sm font-bold text-amber-900"
+                              >
+                                Report Issue / Dispute
+                              </a>
                             )}
 
                             <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -3846,17 +3987,13 @@ export default function HomePage() {
                           {` · ${pro.cslb_license_number}`}
                         </span>
                       )}
-                      {pro.background_checked && (
-                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                          {t("✓ Background Checked")}
-                        </span>
-                      )}
                       {pro.insured && (
                         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                           {t("✓ Insured")}
                         </span>
                       )}
                     </div>
+                    <BackgroundVerificationDisclosure provider={pro} />
 
                     <div className="mt-auto pt-4">
                       <div className="flex items-baseline justify-between border-t border-slate-100 pt-3">
@@ -4213,11 +4350,6 @@ export default function HomePage() {
                 <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
                   ★ {selectedPro.rating.toFixed(1)} · {t('{count} Verified Reviews', { count: selectedPro.review_count })}
                 </span>
-                {selectedPro.background_checked && (
-                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                    {t('✓ Background Checked')}
-                  </span>
-                )}
                 {selectedPro.insured && (
                   <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
                     {t("✓ Insured")}
@@ -4229,6 +4361,7 @@ export default function HomePage() {
                   </span>
                 )}
               </div>
+              <BackgroundVerificationDisclosure provider={selectedPro} />
 
               <ProBadgeProgress
                 result={badgeForProvider(selectedPro, bookings, customerReviews)}
@@ -4706,14 +4839,8 @@ export default function HomePage() {
                         disabled={isCheckoutLoading}
                         onClick={() => {
                           if (checkoutInFlightRef.current) return;
-                          const pro = providers.find((item) => item.id === booking.providerId);
-                          const addOns = pro ? effectiveAddOns(pro).filter((item) => booking.addOns.includes(item.label)) : [];
-                          if (!pro || addOns.length !== booking.addOns.length) {
-                            setStatusMsg('The Pro or selected add-ons are no longer available. Contact support.');
-                            return;
-                          }
                           void runCheckoutAction(async () => {
-                            await beginStripeCheckout(booking, pro, quoteFor(pro, booking.hours, addOns.map((item) => item.id)));
+                            await beginStripeCheckout(booking);
                             return true;
                           }, 'Could not resume Stripe checkout.');
                         }}
@@ -4721,6 +4848,14 @@ export default function HomePage() {
                       >
                         {t(isCheckoutLoading ? 'Opening checkout…' : 'Resume Stripe checkout')}
                       </button>
+                    )}
+                    {isSupabaseConfigured && booking.id && (
+                      <a
+                        href={`/disputes?bookingId=${encodeURIComponent(booking.id)}`}
+                        className="mt-3 block w-full rounded-xl border border-amber-300 bg-amber-50 py-2.5 text-center text-sm font-bold text-amber-900"
+                      >
+                        Open Dispute
+                      </a>
                     )}
                     {booking.alternateDate && (
                       <p className="mt-1 text-xs text-slate-500">
@@ -4894,7 +5029,47 @@ export default function HomePage() {
               </button>
             </div>
 
-            <div className="space-y-5 px-5 py-5 sm:px-6">
+            {bookingReview ? (
+              <div className="space-y-5 px-5 py-5 sm:px-6">
+                <h3 className="text-lg font-bold text-slate-900">{t('Confirm & Checkout')}</h3>
+                <dl className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
+                  <div>
+                    <dt className="text-xs font-semibold text-slate-600">{t('Preferred date & time')}</dt>
+                    <dd className="font-bold text-slate-900">
+                      {new Date(`${bookingReview.booking.date}T12:00:00`).toLocaleDateString(locale, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })}
+                      {' · '}{known(timeSlotLabel(bookingReview.booking.timeSlot))}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-slate-600">{t('Service address')}</dt>
+                    <dd className="font-medium text-slate-900">
+                      {[bookingReview.booking.customerAddress, bookingReview.booking.customerCity, bookingReview.booking.customerZip].filter(Boolean).join(', ')}
+                      {!bookingReview.booking.customerAddress && ` · ${t('Street address not provided')}`}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-slate-600">{t('Total Amount')}</dt>
+                    <dd className="text-lg font-extrabold text-slate-900">{fmtMoney(bookingReview.booking.totalAmount)}</dd>
+                  </div>
+                </dl>
+                <p className="text-sm text-slate-600">
+                  {t('Your reservation is held until {time}.', { time: new Date(bookingReview.holdExpiresAt).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }) })}
+                </p>
+                <p className="text-sm text-slate-600">{t('No payment is taken until Stripe Checkout is completed.')}</p>
+                {statusMsg && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-900">{displayNotice(statusMsg)}</p>}
+                <button
+                  type="button"
+                  disabled={isCheckoutLoading}
+                  onClick={() => void runCheckoutAction(async () => {
+                    await beginStripeCheckout(bookingReview.booking);
+                    return true;
+                  }, 'Could not start Stripe checkout.')}
+                  className="w-full rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-60"
+                >
+                  {isCheckoutLoading ? t('Processing…') : `${t('Confirm & Checkout')} · ${fmtMoney(bookingReview.booking.totalAmount)}`}
+                </button>
+              </div>
+            ) : <div className="space-y-5 px-5 py-5 sm:px-6">
               {/* Pro summary */}
               <div className="rounded-2xl bg-emerald-50 p-4">
                 <div className="flex items-start gap-3">
@@ -4928,17 +5103,14 @@ export default function HomePage() {
                       {` · ${selectedPro.cslb_license_number}`}
                     </span>
                   )}
-                  {selectedPro.background_checked && (
-                    <span className="rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                      {t("✓ Background Checked")}
-                    </span>
-                  )}
                   {selectedPro.insured && (
                     <span className="rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                       {t("✓ Insured")}
                     </span>
                   )}
                 </div>
+                <BackgroundVerificationDisclosure provider={selectedPro} />
+
                 {(() => {
                   const loyalty = loyaltyFor(selectedPro);
                   return (
@@ -5209,6 +5381,27 @@ export default function HomePage() {
                 </div>
               </fieldset>
 
+              <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
+                <h3 className="font-bold text-slate-900">{t('Booking Summary')}</h3>
+                <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs font-semibold text-slate-600">{t('Preferred date & time')}</dt>
+                    <dd className="font-medium text-slate-900">
+                      {preferredDate
+                        ? new Date(`${preferredDate}T12:00:00`).toLocaleDateString(locale, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })
+                        : t('Not selected')} · {known(timeSlotLabel(preferredTimeSlot))}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-slate-600">{t('Service address')}</dt>
+                    <dd className="font-medium text-slate-900">
+                      {[customerAddress.trim(), customerCity.trim() || 'Los Angeles', customerZip.trim()].filter(Boolean).join(', ')}
+                      {!customerAddress.trim() && ` · ${t('Street address not provided')}`}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
               {/* Price breakdown */}
               <div className="space-y-1 rounded-2xl bg-slate-50 p-4 text-sm text-slate-700">
                 {checkoutMode === 'preview' && (
@@ -5216,6 +5409,9 @@ export default function HomePage() {
                 )}
                 {checkoutMode === 'error' && (
                   <p role="alert" className="pb-2 font-bold text-red-700">{checkoutError || 'Checkout configuration is unavailable. Reload to try again.'}</p>
+                )}
+                {checkoutWarning && (
+                  <p role="status" className="pb-2 font-semibold text-amber-800">{known(checkoutWarning)}</p>
                 )}
                 <div className="flex justify-between">
                   <span>
@@ -5368,16 +5564,11 @@ export default function HomePage() {
                   {isCheckoutLoading
                     ? t('Processing…')
                     : checkoutMode === 'stripe'
-                      ? `${t('Confirm & Checkout')} · ${fmtMoney(selectedQuote.totalAmount)}`
+                      ? `${t('Book Now')} · ${fmtMoney(selectedQuote.totalAmount)}`
                       : `${t('Confirm Test Booking')} · ${fmtMoney(selectedQuote.totalAmount)}`}
                 </button>
               </div>
-              <p className="-mt-2 text-center text-[11px] leading-relaxed text-slate-400">
-                {checkoutMode === 'preview'
-                  ? t('This is a simulated confirmation. No payment or payout is made.')
-                  : t('Stripe processes the payment; Pro payouts are not automatic.')}
-              </p>
-            </div>
+            </div>}
           </div>
         </div>
       )}

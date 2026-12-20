@@ -75,6 +75,14 @@ export default function ProCompliancePage() {
           supporting proof, restrict a listing, or suspend access while a credential or safety
           concern is reviewed.
         </p>
+        <p>
+          Background-check status is shown as reported and is limited to the recorded status and
+          date; Life Market does not display raw reports on Pro profiles. If no completed check is
+          documented, the profile states: “Background check status: Not documented yet. Verification
+          status is shown as reported.” When a completion status is recorded, the profile states:
+          “Background check status: Completed (status recorded). Does not guarantee future conduct or
+          job outcome.” A recorded status does not guarantee future conduct or a job outcome.
+        </p>
 
         <h2 className="text-lg font-bold text-slate-900">Mandatory Live Camera Photo Verification</h2>
         <p>
@@ -105,6 +113,10 @@ export default function ProCompliancePage() {
           records and verification status only; it is not an endorsement, warranty, promise of
           workmanship, guarantee of work or availability, or guarantee that a Pro is free from
           complaints. Trust badges are separate from Pro Loyalty commission tiers.
+        </p>
+        <p>
+          Gold Pro is the highest badge tier. Maintaining required licenses and insurance is the
+          Pro&apos;s responsibility.
         </p>
 
         <h2 className="text-lg font-bold text-slate-900">Commission and 24-hour cancellation rules</h2>

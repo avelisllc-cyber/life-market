@@ -8,6 +8,7 @@ import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { loadAccountProfile, type AccountProfile, type ProAccount } from '@/lib/supabase/account-profile';
 import { isValidCaliforniaZip } from '@/lib/lifemarket/ca-compliance';
 import { LEGAL_VERSION } from '@/lib/lifemarket/legal';
+import { backgroundCheckDisclosure } from '@/lib/lifemarket/background-check';
 import { useLanguage } from './language-provider';
 
 const PRO_CATEGORIES = [
@@ -856,6 +857,19 @@ export default function SupabaseAccount({
                     </span>
                   )}
                 </div>
+                <p className="mt-3 text-xs leading-relaxed text-slate-600">
+                  {backgroundCheckDisclosure(proAccount?.background_check_status)}
+                </p>
+                {proAccount?.background_check_status === 'completed' && (
+                  <p className="mt-1 text-xs text-slate-600">
+                    Background check date: {proAccount.background_check_checked_at
+                      ? new Date(proAccount.background_check_checked_at).toLocaleDateString()
+                      : 'Not recorded'}
+                  </p>
+                )}
+                <p className="mt-2 text-xs font-semibold text-slate-700">
+                  Gold Pro is the highest badge tier. Maintaining required licenses and insurance is the Pro&apos;s responsibility.
+                </p>
                 {profile?.role !== 'pro' && profile?.role !== 'admin' && (
                   <form onSubmit={submitProApplication} className="mt-3 space-y-3">
                     <p className="text-xs leading-relaxed text-slate-600">

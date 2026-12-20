@@ -17,12 +17,50 @@ export type PlatformSettings = {
   active_zips: string[];
 };
 
-const PLATFORM_SETTINGS_CACHE_MS = 5000;
+const PLATFORM_SETTINGS_CACHE_MS = 30000;
+const PLATFORM_SETTINGS_RETRY_MS = 250;
 const platformSettingsCache = new WeakMap<SupabaseClient, {
   promise?: Promise<PlatformSettings>;
   value?: PlatformSettings;
   expiresAt: number;
 }>();
+
+function isTransientFetchError(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth++) {
+    const fields: { message?: unknown; details?: unknown; cause?: unknown } = current;
+    if ([fields.message, fields.details].some((value) =>
+      typeof value === 'string' && /ERR_CONNECTION_CLOSED|failed to fetch|fetch failed|networkerror/i.test(value)
+    )) return true;
+    current = fields.cause;
+  }
+  return false;
+}
+
+async function requestPlatformSettings(client: SupabaseClient): Promise<PlatformSettings> {
+  for (let attempt = 0; ; attempt++) {
+    let response;
+    try {
+      response = await client.from('platform_settings').select('*').eq('id', 1).retry(false).single();
+    } catch (error) {
+      if (attempt === 0 && isTransientFetchError(error)) {
+        await new Promise((resolve) => setTimeout(resolve, PLATFORM_SETTINGS_RETRY_MS));
+        continue;
+      }
+      throw error;
+    }
+    const { data, error, status } = response;
+    if (error) {
+      if (attempt === 0 && (!status || status === 0) && isTransientFetchError(error)) {
+        await new Promise((resolve) => setTimeout(resolve, PLATFORM_SETTINGS_RETRY_MS));
+        continue;
+      }
+      throw new Error(error.message);
+    }
+    if (!data) throw new Error('Platform settings are unavailable.');
+    return data as PlatformSettings & { founding_pro_promotion_enabled: boolean };
+  }
+}
 
 function fetchPlatformSettings(client: SupabaseClient): Promise<PlatformSettings> {
   const cached = platformSettingsCache.get(client);
@@ -30,13 +68,8 @@ function fetchPlatformSettings(client: SupabaseClient): Promise<PlatformSettings
   if (cached?.promise && !cached.value && cached.expiresAt === 0) return cached.promise;
 
   const entry: { promise?: Promise<PlatformSettings>; value?: PlatformSettings; expiresAt: number } = { expiresAt: 0 };
-  const query = client.from('platform_settings')
-    .select('*')
-    .eq('id', 1).single();
-  const promise = Promise.resolve(query)
-    .then(({ data, error }) => {
-      if (error || !data) throw new Error(error?.message ?? 'Platform settings are unavailable.');
-      const settings = data as PlatformSettings & { founding_pro_promotion_enabled: boolean };
+  const promise = requestPlatformSettings(client)
+    .then((settings) => {
       if (platformSettingsCache.get(client) === entry) {
         entry.value = settings;
         entry.expiresAt = Date.now() + PLATFORM_SETTINGS_CACHE_MS;

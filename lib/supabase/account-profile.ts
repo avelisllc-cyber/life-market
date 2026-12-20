@@ -1,4 +1,5 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import type { BackgroundCheckStatus } from '../../types/lifemarket';
 
 export interface AccountProfile {
   id: string;
@@ -18,6 +19,9 @@ export interface ProAccount {
   zip_codes: string[] | null;
   cslb_license_number: string | null;
   status: string;
+  background_check_status: BackgroundCheckStatus;
+  background_check_checked_at: string | null;
+  background_check_provider: string | null;
   [key: string]: unknown;
 }
 

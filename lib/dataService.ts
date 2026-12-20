@@ -10,7 +10,7 @@ import type {
   ServiceProof,
 } from '@/lib/lifeMarket';
 import { maskContactDetails } from '@/lib/lifeMarket';
-import { SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
+import { isOwnPendingPaymentBooking, isResolvedBookingConflict, SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
 import {
   ALL_WEEKDAYS,
   type BlockedDate,
@@ -78,6 +78,8 @@ export interface BookingData {
   proPayoutAmount?: number;
   paymentMode?: 'stripe' | 'stripe_test' | 'preview';
   paymentStatus?: PaymentStatus;
+  pendingPayment?: boolean;
+  holdExpiresAt?: string;
   cancelledAt?: string;
   cancelledBy?: string;
   cancellationFee?: number;
@@ -133,12 +135,13 @@ function writeLocalRecords<T>(key: string, records: T[]): void {
   window.localStorage.setItem(key, JSON.stringify(records));
 }
 
-function clearConfirmedConflicts(userId: string, bookings: BookingData[]): void {
-  const confirmed = new Set(bookings.filter((booking) => booking.status === 'Confirmed')
+function clearResolvedConflicts(userId: string, bookings: BookingData[]): void {
+  const resolved = new Set(bookings.filter((booking) =>
+    isResolvedBookingConflict(booking) || isOwnPendingPaymentBooking(booking, userId))
     .map((booking) => `${userId}:${booking.code}`));
-  if (confirmed.size === 0) return;
+  if (resolved.size === 0) return;
   const conflicts = readLocalRecords<string>(BOOKING_CONFLICTS_KEY);
-  const remaining = conflicts.filter((key) => !confirmed.has(key));
+  const remaining = conflicts.filter((key) => !resolved.has(key));
   if (remaining.length !== conflicts.length) writeLocalRecords(BOOKING_CONFLICTS_KEY, remaining);
 }
 
@@ -163,6 +166,7 @@ function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
   };
   const statusMap: Record<string, BookingData['status']> = {
     pending: 'Pending Pro Confirmation',
+    pending_payment: 'Pending Pro Confirmation',
     confirmed: 'Confirmed',
     completed: 'Completed',
     cancelled: 'Cancelled',
@@ -197,6 +201,8 @@ function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
     paymentStatus: typeof row.payment_status === 'string'
       ? row.payment_status as PaymentStatus
       : 'pending',
+    pendingPayment: row.status === 'pending_payment',
+    holdExpiresAt: typeof row.hold_expires_at === 'string' ? row.hold_expires_at : undefined,
     cancelledAt: row.cancelled_at ? String(row.cancelled_at) : undefined,
     cancelledBy: row.cancelled_by ? String(row.cancelled_by) : undefined,
     cancellationFee: Number(row.cancellation_fee ?? 0),
@@ -318,7 +324,7 @@ async function loadAuthenticatedBookings(
       });
     }
   }
-  clearConfirmedConflicts(context.userId, bookings);
+  clearResolvedConflicts(context.userId, bookings);
   return { ok: true, data: bookings, mode: 'supabase' };
 }
 
@@ -354,8 +360,8 @@ export async function saveBooking(
       mode: 'local',
     };
   }
-  const supabase = context.supabase;
-  const conflictKey = `${context.userId}:${booking.code}`;
+  const { supabase, userId } = context;
+  const conflictKey = `${userId}:${booking.code}`;
   const setConflictSuppressed = (suppressed: boolean) => {
     const conflicts = readLocalRecords<string>(BOOKING_CONFLICTS_KEY)
       .filter((key) => key !== conflictKey);
@@ -394,8 +400,15 @@ export async function saveBooking(
     if (error) {
       return { ok: false, error: `Could not verify booking ${booking.code}: ${error.message}`, mode: 'supabase' as const };
     }
-    if (data?.status === 'confirmed' ||
-        (acceptPending && data?.status === 'pending' && booking.status === 'Pending Pro Confirmation')) {
+    if (data && data.code === booking.code && isOwnPendingPaymentBooking(data, userId)) {
+      if (booking.status === 'Pending Pro Confirmation') return reconcileBooking(data);
+      setConflictSuppressed(false);
+      return { ok: false, error: 'This booking cannot be changed while payment is pending.', mode: 'supabase' as const };
+    }
+    if (data && data.code === booking.code && (isResolvedBookingConflict(data) ||
+        (acceptPending && data.status === 'pending' && data.code === booking.code &&
+          data.customer_id === userId &&
+          booking.status === 'Pending Pro Confirmation'))) {
       return reconcileBooking(data);
     }
     return removeConflictingBooking();
@@ -433,7 +446,7 @@ export async function saveBooking(
   };
   const insertFields = {
     code: booking.code,
-    customer_id: booking.customerId ?? context.userId,
+    customer_id: booking.customerId ?? userId,
     provider_name: booking.providerName,
     provider_id: booking.providerId,
     category: booking.category,
@@ -457,16 +470,20 @@ export async function saveBooking(
     ...mutableFields,
   };
 
-  async function updateExistingBooking() {
+  async function updateExistingBooking(existingStatus: string) {
     const { data, error, status } = await supabase
       .from('bookings')
-      .update(mutableFields)
+      .update({
+        ...mutableFields,
+        status: existingStatus === 'pending_payment' && booking.status === 'Pending Pro Confirmation'
+          ? 'pending_payment' : mutableFields.status,
+      })
       .eq('code', booking.code)
       .select('id')
       .maybeSingle();
     return {
       ok: !error && Boolean(data),
-      conflict: Boolean(error && (isSlotConflict(error) || error.code === '23505' || status === 409)),
+      conflict: Boolean(error && (isSlotConflict(error) || status === 409)),
       error: error?.message ?? (!data ? 'Booking is not available to this account.' : undefined),
     };
   }
@@ -483,10 +500,14 @@ export async function saveBooking(
     }
 
     if (existing) {
-      if (existing.status === 'confirmed' && booking.status === 'Pending Pro Confirmation') {
+      if (existing.code === booking.code && isOwnPendingPaymentBooking(existing, userId) &&
+          booking.status === 'Pending Pro Confirmation') {
         return reconcileBooking(existing);
       }
-      const result = await updateExistingBooking();
+      if (isResolvedBookingConflict(existing) && booking.status === 'Pending Pro Confirmation') {
+        return reconcileBooking(existing);
+      }
+      const result = await updateExistingBooking(existing.status);
       if (!result.ok) {
         if (result.conflict) return resolveConflict();
         saveLocally();
@@ -524,7 +545,7 @@ export async function saveBooking(
         const { error, status } = await supabase.from('bookings').insert(insertFields);
         if (error) {
           if (error.code === 'LM001') return { ok: false, error: error.message, mode: 'supabase' };
-          if (isSlotConflict(error) || error.code === '23505' || status === 409) {
+          if (isSlotConflict(error) || status === 409) {
             return resolveConflict(true);
           }
           saveLocally();
@@ -1125,6 +1146,7 @@ async function syncCustomerData(
   );
   const removedBookingCodes: string[] = [];
   const reconciledBookings: BookingData[] = [];
+  let latestConflict: string | undefined;
   for (const booking of localBookings) {
     if (suppressed.has(`${context.userId}:${booking.code}`) ||
         readLocalRecords<string>(BOOKING_CONFLICTS_KEY).includes(`${context.userId}:${booking.code}`)) {
@@ -1132,9 +1154,10 @@ async function syncCustomerData(
         .eq('code', booking.code).maybeSingle();
       if (error) {
         errors.push(`Booking ${booking.code}: Could not verify booking: ${error.message}`);
-      } else if (data?.status === 'confirmed') {
+      } else if (data && data.code === booking.code &&
+          (isResolvedBookingConflict(data) || isOwnPendingPaymentBooking(data, context.userId))) {
         const remote = { ...toLocalRow(data, 0), messages: booking.messages };
-        clearConfirmedConflicts(context.userId, [remote]);
+        clearResolvedConflicts(context.userId, [remote]);
         writeLocalBookings([remote, ...readLocalBookings().filter((item) => item.code !== booking.code)], false);
         reconciledBookings.push(remote);
       }
@@ -1143,8 +1166,13 @@ async function syncCustomerData(
     const result = await saveBooking(booking, false);
     if (result.conflict) removedBookingCodes.push(booking.code);
     if (result.data) reconciledBookings.push(result.data);
-    if (!result.ok) errors.push(`Booking ${booking.code}: ${result.error ?? 'Unknown error'}`);
+    if (!result.ok) {
+      const error = `Booking ${booking.code}: ${result.error ?? 'Unknown error'}`;
+      if (result.conflict) latestConflict = error;
+      else errors.push(error);
+    }
   }
+  if (latestConflict) errors.push(latestConflict);
   if (localBookings.length > 0 && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
       detail: { removedBookingCodes, reconciledBookings },

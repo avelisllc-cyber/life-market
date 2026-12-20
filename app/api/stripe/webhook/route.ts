@@ -3,21 +3,51 @@ import Stripe from 'stripe';
 import { getServiceClient } from '@/lib/supabase/service';
 import { configuredStripeKey, configuredWebhookSecret } from '@/lib/stripe-config';
 import { syncAdminRefund } from '@/lib/lifemarket/admin-refunds';
+import { reconcileCheckoutSession } from '@/lib/checkout-reconciliation';
 
 export async function POST(request: NextRequest) {
   const key = configuredStripeKey();
   const secret = configuredWebhookSecret();
   const service = getServiceClient();
   if (!key || !secret || !service) {
+    console.error('Stripe webhook configuration is missing or invalid:', [
+      ...(!key ? ['STRIPE_SECRET_KEY'] : []),
+      ...(!secret ? ['STRIPE_WEBHOOK_SECRET'] : []),
+      ...(!service ? ['SUPABASE_SERVICE_ROLE_KEY or Supabase URL/anon key'] : []),
+    ].join(', '));
     return NextResponse.json({ error: 'Stripe webhook is not configured.' }, { status: 503 });
   }
   const signature = request.headers.get('stripe-signature');
-  if (!signature) return NextResponse.json({ error: 'Missing Stripe signature.' }, { status: 400 });
+  if (!signature) {
+    console.error('Stripe webhook signature is missing.');
+    return NextResponse.json({ error: 'Missing Stripe signature.' }, { status: 400 });
+  }
   let event: Stripe.Event;
   try {
     event = await new Stripe(key).webhooks.constructEventAsync(await request.text(), signature, secret);
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const reason = /timestamp/i.test(message) ? 'invalid or expired timestamp'
+      : /no signatures|expected signature/i.test(message) ? 'signature mismatch'
+        : 'verification failed';
+    console.error('Stripe webhook signature verification failed:', reason);
     return NextResponse.json({ error: 'Invalid Stripe webhook signature.' }, { status: 400 });
+  }
+  if (event.type === 'charge.refunded') {
+    const charge = event.data.object;
+    if (event.livemode !== key.startsWith('sk_live_') || charge.livemode !== event.livemode) {
+      return NextResponse.json({ error: 'Stripe environment mismatch.' }, { status: 400 });
+    }
+    try {
+      const stripe = new Stripe(key);
+      for await (const refund of stripe.refunds.list({ charge: charge.id, limit: 100 })) {
+        if (refund.metadata?.admin_refund_operation_id) await syncAdminRefund(stripe, service, refund);
+      }
+      return NextResponse.json({ received: true });
+    } catch (error) {
+      console.error('Could not reconcile Stripe charge refunds:', error);
+      return NextResponse.json({ error: 'Could not reconcile Stripe charge refunds.' }, { status: 503 });
+    }
   }
   if (event.type === 'refund.created' || event.type === 'refund.updated' || event.type === 'refund.failed') {
     const refund = event.data.object;
@@ -40,55 +70,34 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ received: true });
   }
   const session = event.data.object;
+  if (event.livemode !== key.startsWith('sk_live_') || session.livemode !== event.livemode) {
+    console.error('Stripe webhook checkout environment mismatch:', session.id);
+    return NextResponse.json({ error: 'Stripe environment mismatch.' }, { status: 400 });
+  }
   if (event.type === 'checkout.session.expired' || event.type === 'checkout.session.async_payment_failed') {
-    const bookingId = session.metadata?.booking_id;
-    if (!bookingId) return NextResponse.json({ error: 'Missing booking details.' }, { status: 400 });
-    const { error: expireError } = await service.from('bookings').update({
+    const bookingId = session.metadata?.booking_id?.trim();
+    const bookingCode = session.metadata?.booking_code?.trim();
+    if ((!bookingId && !bookingCode) || (session.metadata?.booking_code !== undefined && !bookingCode)) {
+      console.error('Expired checkout is missing valid booking metadata:', session.id);
+      return NextResponse.json({ error: 'Missing booking details.' }, { status: 400 });
+    }
+    const query = service.from('bookings').update({
       status: 'cancelled',
       cancelled_at: new Date().toISOString(),
-    }).eq('id', bookingId).eq('stripe_checkout_session_id', session.id)
-      .eq('status', 'pending').eq('payment_status', 'pending');
+    }).eq('stripe_checkout_session_id', session.id)
+      .in('status', ['pending', 'pending_payment']).eq('payment_status', 'pending');
+    if (bookingId) query.eq('id', bookingId);
+    if (bookingCode) query.eq('code', bookingCode);
+    const { data: expired, error: expireError } = await query.select('id').maybeSingle();
     if (expireError) {
-      console.error('Could not release expired checkout:', session.id, expireError.message);
+      console.error('Could not release expired checkout:', session.id, expireError);
       return NextResponse.json({ error: 'Could not release expired checkout.' }, { status: 503 });
     }
+    if (!expired) console.warn('Expired checkout did not match a pending booking:', session.id);
     return NextResponse.json({ received: true });
   }
   if (session.payment_status !== 'paid') return NextResponse.json({ received: true });
-  const bookingId = session.metadata?.booking_id;
-  if (!bookingId || session.currency !== 'usd' || session.amount_total == null) {
-    console.error('Paid checkout is missing valid booking metadata:', session.id);
-    return NextResponse.json({ error: 'Missing booking payment details.' }, { status: 400 });
-  }
-  const { data: booking, error } = await service.from('bookings')
-    .select('id, status, payment_status, payment_mode, preferred_date, preferred_time_slot, total_amount, stripe_checkout_session_id')
-    .eq('id', bookingId).maybeSingle();
-  if (error || !booking) {
-    console.error('Could not find booking for paid checkout:', session.id, error?.message);
-    return NextResponse.json({ error: 'Booking not found.' }, { status: 503 });
-  }
-  if (booking.stripe_checkout_session_id !== session.id ||
-      Math.round(Number(booking.total_amount) * 100) !== session.amount_total) {
-    console.error('Paid checkout does not match booking:', session.id);
-    return NextResponse.json({ error: 'Checkout does not match the booking.' }, { status: 409 });
-  }
-  if (booking.payment_status === 'paid') return NextResponse.json({ received: true });
-  if (booking.payment_status !== 'pending' || booking.status !== 'pending') {
-    console.error('Paid checkout requires manual booking review:', session.id);
-    return NextResponse.json({ error: 'Booking requires manual review.' }, { status: 409 });
-  }
-  const { data: updated, error: updateError } = await service.from('bookings').update({
-    payment_status: 'paid',
-    payment_mode: event.livemode ? 'stripe' : 'stripe_test',
-    status: 'confirmed',
-    accepted_date: booking.preferred_date,
-    accepted_time_slot: booking.preferred_time_slot,
-    stripe_payment_intent_id: typeof session.payment_intent === 'string'
-      ? session.payment_intent : session.payment_intent?.id ?? null,
-  }).eq('id', booking.id).eq('payment_status', 'pending').eq('status', 'pending').select('id').maybeSingle();
-  if (updateError || !updated) {
-    console.error('Could not confirm paid booking:', session.id, updateError?.message);
-    return NextResponse.json({ error: 'Could not confirm the paid booking.' }, { status: 503 });
-  }
+  const result = await reconcileCheckoutSession(service, session);
+  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json({ received: true });
 }

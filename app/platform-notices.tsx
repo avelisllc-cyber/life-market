@@ -12,10 +12,19 @@ export default function PlatformNotices() {
     const client = getSupabaseClient();
     if (!client) return;
     let active = true;
+    let failureReported = false;
     const refresh = () => {
       void loadPlatformSettings(client).then((value) => {
-        if (active) setSettings(value);
-      }).catch((error: unknown) => console.error('Could not load platform notices:', error));
+        if (active) {
+          failureReported = false;
+          setSettings(value);
+        }
+      }).catch((error: unknown) => {
+        if (active && !failureReported) {
+          failureReported = true;
+          console.error('Could not load platform notices:', error);
+        }
+      });
     };
     refresh();
     const timer = window.setInterval(refresh, 30000);
