@@ -753,6 +753,34 @@ test('a confirmed booking returns a clean success without insert or update', asy
   assert.equal(result.data.status, 'Confirmed');
 });
 
+test('an already webhook-confirmed booking synced as Confirmed is treated as synced, not updated into a conflict', async () => {
+  const booking = {
+    code: 'LM-webhook-synced', providerId: 'pro-1', providerName: 'Test Pro', category: 'cleaning',
+    date: '2026-12-20', timeSlot: 'morning', hours: 2, addOns: [], totalAmount: 46.2,
+    status: 'Confirmed', paymentStatus: 'paid', messages: [], preChecklist: [], postChecklist: [],
+  };
+  let updateCalled = false;
+  globalThis.accountTestClient = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
+    from() {
+      return {
+        select() { return this; },
+        eq() { return this; },
+        update() { updateCalled = true; return this; },
+        async maybeSingle() {
+          return { data: { id: 'remote-id', code: booking.code, provider_id: booking.providerId, status: 'confirmed', payment_status: 'paid' }, error: null };
+        },
+      };
+    },
+  };
+  const result = await saveBooking(booking, false);
+  assert.equal(updateCalled, false, 'must not attempt an update on an already-synced booking');
+  assert.equal(result.ok, true);
+  assert.equal(result.conflict, false);
+  assert.equal(result.error, undefined);
+  assert.equal(result.data.status, 'Confirmed');
+});
+
 test('concurrent account components share profile and pro requests', async () => {
   const calls = [];
   let release;

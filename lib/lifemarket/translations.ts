@@ -2253,6 +2253,39 @@ export const translations = [
     "会计：总收入 - 退款 = 净收入；佣金仅在退款获批时变化。",
   ],
   ["Not recorded", "No registrado", "未记录"],
+  ["Confirm Job Completed", "Confirmar trabajo completado", "确认工作已完成"],
+  ["Confirming job completion...", "Confirmando finalización del trabajo...", "正在确认工作完成..."],
+  ["Job completion confirmed", "Finalización del trabajo confirmada", "工作完成已确认"],
+  ["You confirmed job completion", "Confirmaste la finalización del trabajo", "您已确认工作完成"],
+  ["The customer confirmed job completion", "El cliente confirmó la finalización del trabajo", "客户已确认工作完成"],
+  ["The professional confirmed job completion", "El profesional confirmó la finalización del trabajo", "专家已确认工作完成"],
+  ["Both parties confirmed job completion", "Ambas partes confirmaron la finalización del trabajo", "双方已确认工作完成"],
+  ["Review submitted once per booking", "Reseña enviada una vez por reserva", "每个预约仅可提交一次评价"],
+  [
+    "Payment Confirmation",
+    "Confirmación de pago",
+    "付款确认",
+  ],
+  [
+    "Your Life Market payment is confirmed",
+    "Tu pago de Life Market está confirmado",
+    "您的 Life Market 付款已确认",
+  ],
+  [
+    "Hello {customerName},\n\nYour payment for Life Market booking {bookingCode} has been confirmed.\n\nService: {service}\nService date: {serviceDate}\nTotal charged: {totalAmount}\nService address: {customerAddress}, {customerCity}, {customerZip}\n\nSave this email as your payment receipt. This booking was paid through Stripe Checkout. Pro payouts are handled separately under your booking terms and are not automatic transfers.\n\nAll communication and payments stay inside Life Market. For questions about this booking, contact support@avelisllc.com or use in-app messages.\n\n— Life Market, operated by Avelis LLC",
+    "Hola {customerName},\n\nEl pago de tu reserva de Life Market {bookingCode} se ha confirmado.\n\nServicio: {service}\nFecha del servicio: {serviceDate}\nTotal cobrado: {totalAmount}\nDirección del servicio: {customerAddress}, {customerCity}, {customerZip}\n\nGuarda este correo como recibo de pago. Esta reserva se pagó mediante Stripe Checkout. Los pagos al profesional se gestionan por separado según los términos de la reserva y no son transferencias automáticas.\n\nToda comunicación y el pago permanecen dentro de Life Market. Para preguntas sobre esta reserva, contacta a support@avelisllc.com o usa los mensajes de la aplicación.\n\n— Life Market, operado por Avelis LLC",
+    "您好 {customerName},\n\n您的 Life Market 预约 {bookingCode} 付款已确认。\n\n服务：{service}\n服务日期：{serviceDate}\n已收取总额：{totalAmount}\n服务地址：{customerAddress}，{customerCity}，{customerZip}\n\n请保存此邮件作为付款收据。此预约已通过 Stripe Checkout 付款。专家款项单独处理，按预约条款办理，不会自动转账。\n\n所有沟通和付款均在 Life Market 内进行。如对该预约有任何疑问，请联系 support@avelisllc.com 或使用应用内消息。\n\n— Life Market，由 Avelis LLC 运营",
+  ],
+  [
+    "Payment received — Life Market booking {bookingCode}",
+    "Pago recibido — Reserva de Life Market {bookingCode}",
+    "已收到付款 — Life Market 预约 {bookingCode}",
+  ],
+  [
+    "Hello {providerName},\n\nThe customer has paid for Life Market booking {bookingCode}.\n\nService: {service}\nService date: {serviceDate}\nCustomer: {customerName} ({customerEmail})\nTotal: {totalAmount}\n\nThe booking is confirmed. Coordinate timing and service details through Life Market messages. Keep all communication and payment inside Life Market to protect your coverage.\n\nPayouts are handled separately under your booking terms and are not automatic transfers.\n\n— Life Market, operated by Avelis LLC",
+    "Hola {providerName},\n\nEl cliente ha pagado la reserva de Life Market {bookingCode}.\n\nServicio: {service}\nFecha del servicio: {serviceDate}\nCliente: {customerName} ({customerEmail})\nTotal: {totalAmount}\n\nLa reserva está confirmada. Coordinar el horario y los detalles del servicio a través de los mensajes de Life Market. Mantén toda comunicación y el pago dentro de Life Market para proteger tu cobertura.\n\nLos pagos se gestionan por separado según los términos de la reserva y no son transferencias automáticas.\n\n— Life Market, operado por Avelis LLC",
+    "您好 {providerName},\n\n客户已支付 Life Market 预约 {bookingCode} 的款项。\n\n服务：{service}\n服务日期：{serviceDate}\n客户：{customerName} ({customerEmail})\n总额：{totalAmount}\n\n预约已确认。请通过 Life Market 消息协调时间和服务细节。所有沟通和付款请在 Life Market 内进行，以保障您的权益。\n\n专家款项按预约条款单独处理，不会自动转账。\n\n— Life Market，由 Avelis LLC 运营",
+  ],
 ] as const;
 
 export type TranslationKey = (typeof translations)[number][0];

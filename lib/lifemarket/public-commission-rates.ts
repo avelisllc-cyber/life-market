@@ -1,4 +1,4 @@
-import { isValidCommissionRate, type CommissionRates } from '../payout';
+import { DEFAULT_COMMISSION_RATES, isValidCommissionRate, type CommissionRates } from '../payout';
 
 let pendingRates: Promise<CommissionRates> | null = null;
 
@@ -17,11 +17,13 @@ export function loadPublicCommissionRates(): Promise<CommissionRates> {
       throw new Error('Commission rates response is invalid.');
     }
     return { Bronze: rates.Bronze, Silver: rates.Silver, Gold: rates.Gold };
+  }).catch((error: unknown) => {
+    console.warn('Could not load commission rates; using defaults.', error);
+    return { ...DEFAULT_COMMISSION_RATES };
   });
   pendingRates = request;
-  void request.then(
-    () => { if (pendingRates === request) pendingRates = null; },
-    () => { if (pendingRates === request) pendingRates = null; },
-  );
+  void request.finally(() => {
+    if (pendingRates === request) pendingRates = null;
+  });
   return request;
 }

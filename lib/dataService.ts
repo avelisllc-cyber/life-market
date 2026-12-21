@@ -84,6 +84,9 @@ export interface BookingData {
   cancelledBy?: string;
   cancellationFee?: number;
   refundedAt?: string;
+  proCompletedAt?: string;
+  customerCompletedAt?: string;
+  paymentReceiptSentAt?: string;
 }
 
 export interface RemoteBookingMessage extends ChatMessage {
@@ -207,6 +210,9 @@ function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
     cancelledBy: row.cancelled_by ? String(row.cancelled_by) : undefined,
     cancellationFee: Number(row.cancellation_fee ?? 0),
     refundedAt: row.refunded_at ? String(row.refunded_at) : undefined,
+    proCompletedAt: row.pro_completed_at ? String(row.pro_completed_at) : undefined,
+    customerCompletedAt: row.customer_completed_at ? String(row.customer_completed_at) : undefined,
+    paymentReceiptSentAt: row.payment_receipt_sent_at ? String(row.payment_receipt_sent_at) : undefined,
     cslbLicenseNumber: row.cslb_license_number
       ? String(row.cslb_license_number)
       : undefined,
@@ -438,6 +444,9 @@ export async function saveBooking(
     accepted_time_slot: booking.acceptedTimeSlot || null,
     status: statusMap[booking.status],
     cslb_notice_acknowledged: Boolean(booking.cslbNoticeAcknowledged),
+    pro_completed_at: booking.proCompletedAt ?? null,
+    customer_completed_at: booking.customerCompletedAt ?? null,
+    payment_receipt_sent_at: booking.paymentReceiptSentAt ?? null,
     checklist_state: {
       preChecklist: booking.preChecklist,
       postChecklist: booking.postChecklist,
@@ -504,7 +513,10 @@ export async function saveBooking(
           booking.status === 'Pending Pro Confirmation') {
         return reconcileBooking(existing);
       }
-      if (isResolvedBookingConflict(existing) && booking.status === 'Pending Pro Confirmation') {
+      if (isResolvedBookingConflict(existing)) {
+        // The Stripe webhook or a prior sync already finalized this booking
+        // (same code). Treat it as already synced instead of updating it into
+        // a slot conflict against itself.
         return reconcileBooking(existing);
       }
       const result = await updateExistingBooking(existing.status);

@@ -671,6 +671,9 @@ interface LocalBooking {
   cancelledBy?: string;
   cancellationFee?: number;
   refundedAt?: string;
+  proCompletedAt?: string;
+  customerCompletedAt?: string;
+  paymentReceiptSentAt?: string;
 }
 
 function normalizeChatMessages(messages: unknown): ChatMessage[] {
@@ -1144,7 +1147,7 @@ function ProBadgeProgress({
           <h4 className="text-xs font-extrabold text-slate-800">
             {t("How Badges Are Earned")}
           </h4>
-          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <div className="mt-2 min-w-0 grid gap-2 sm:grid-cols-3">
             {(
               [
                 [
@@ -1172,7 +1175,7 @@ function ProBadgeProgress({
             ).map(([tier, jobs, rating, reviews, cancellations]) => (
               <div
                 key={tier}
-                className="rounded-xl bg-slate-50 p-2.5 text-[10px] leading-relaxed text-slate-600"
+                className="min-w-0 break-words rounded-xl bg-slate-50 p-2.5 text-[10px] leading-relaxed text-slate-600"
               >
                 <p className="font-extrabold text-slate-900">{tier}</p>
                 <p>{jobs} bookings</p>
@@ -1182,7 +1185,7 @@ function ProBadgeProgress({
               </div>
             ))}
           </div>
-          <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
+          <p className="mt-2 min-w-0 break-words text-[10px] leading-relaxed text-slate-500">
             All tiers also require an approved Pro profile and verified
             insurance. CSLB-regulated categories require an active verified CSLB
             license. Cancellation rate is cancelled bookings divided by
@@ -1780,6 +1783,7 @@ export default function HomePage() {
   const [checkoutWarning, setCheckoutWarning] = useState("");
   const checkoutInFlightRef = useRef(false);
   const pendingCheckoutRef = useRef<LocalBooking | null>(null);
+  const completionInFlightRef = useRef(false);
   const [bookingReview, setBookingReview] = useState<{
     booking: LocalBooking;
     holdExpiresAt: string;
@@ -3526,6 +3530,136 @@ export default function HomePage() {
     }
   }
 
+  async function confirmProCompletion(code: string) {
+    if (completionInFlightRef.current) return;
+    const booking = bookings.find((item) => item.code === code);
+    if (!booking) return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      booking.id || "",
+    );
+    if (!isSupabaseConfigured || !booking.id || !isUuid) {
+      completeBooking(code);
+      return;
+    }
+    completionInFlightRef.current = true;
+    try {
+      const response = await fetch(`/api/bookings/complete`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ bookingId: booking.id || "", role: "pro" }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        setStatusMsg(body?.error ?? "Could not confirm job completion.");
+        return;
+      }
+      const data = await response.json();
+      const next = bookings.map((item) =>
+        item.code === code
+          ? {
+              ...item,
+              proCompletedAt: data.pro_completed_at ?? item.proCompletedAt,
+              status: item.proCompletedAt ? "Completed" : item.status,
+            }
+          : item,
+      );
+      persistBookings(next);
+      const updated = next.find((item) => item.code === code);
+      if (updated) {
+        recordNotification(
+          "service",
+          t("Job completion confirmed"),
+          t("You confirmed job completion"),
+          { bookingId: updated.id, bookingCode: updated.code },
+        );
+      }
+    } catch {
+      setStatusMsg("Could not confirm job completion.");
+    } finally {
+      completionInFlightRef.current = false;
+    }
+  }
+
+  async function confirmCustomerCompletion(
+    code: string,
+    rating: number,
+    comment: string,
+  ) {
+    if (completionInFlightRef.current) return;
+    const booking = bookings.find((item) => item.code === code);
+    if (!booking) return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      booking.id || "",
+    );
+    if (!isSupabaseConfigured || !booking.id || !isUuid) {
+      saveReview(code);
+      return;
+    }
+    completionInFlightRef.current = true;
+    try {
+      const response = await fetch(`/api/bookings/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId: booking.id || "",
+          role: "customer",
+          rating,
+          comment,
+        }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        setStatusMsg(body?.error ?? "Could not confirm job completion.");
+        return;
+      }
+      const data = (await response.json()) as {
+        customer_completed_at?: string;
+        customer_rating?: number;
+        customer_review?: string;
+      };
+      const next: LocalBooking[] = bookings.map((item) =>
+        item.code === code
+          ? ({
+              ...item,
+              customerCompletedAt: data.customer_completed_at ?? item.customerCompletedAt,
+              customerRating: data.customer_rating ?? item.customerRating,
+              customerReview: data.customer_review ?? item.customerReview,
+              status: "Completed" as LocalBooking["status"],
+            } as LocalBooking)
+          : item,
+      );
+      persistBookings(next);
+      setReviewDrafts((current) => {
+        const nextDrafts = { ...current };
+        delete nextDrafts[code];
+        return nextDrafts;
+      });
+      const updated = next.find((item) => item.code === code);
+      if (updated) {
+        recordNotification(
+          "service",
+          t("Job completion confirmed"),
+          t("You confirmed job completion"),
+          { bookingId: updated.id, bookingCode: updated.code },
+        );
+        recordNotification(
+          "review",
+          t("Review submitted"),
+          t("Your review for {name} was saved.", {
+            name: updated.providerName,
+          }),
+          { bookingId: updated.id, bookingCode: updated.code },
+        );
+      }
+    } catch {
+      setStatusMsg("Could not confirm job completion.");
+    } finally {
+      completionInFlightRef.current = false;
+    }
+  }
+
   function updateProBasePrice(value: string) {
     const nextPrice = Math.max(0, Number(value) || 0);
     setProBasePrice(nextPrice);
@@ -4655,47 +4789,18 @@ export default function HomePage() {
                       </p>
                     </div>
                   </div>
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <p className="text-xs font-bold text-amber-800">
-                        {t("Pro Dispute Rules Opening")}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-700 leading-relaxed">
-                        {t("Pro Dispute Rules Opening Body")}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-amber-800">
-                        {t("Pro Dispute Rules Response")}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-700 leading-relaxed">
-                        {t("Pro Dispute Rules Response Body")}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-amber-800">
-                        {t("Pro Dispute Rules Evidence")}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-700 leading-relaxed">
-                        {t("Pro Dispute Rules Evidence Body")}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-amber-800">
-                        {t("Pro Dispute Rules Accounting")}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-700 leading-relaxed">
-                        {t("Pro Dispute Rules Accounting Body")}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold text-amber-800">
-                        {t("Pro Dispute Rules Limits")}
-                      </p>
-                      <p className="mt-1 text-xs text-slate-700 leading-relaxed">
-                        {t("Pro Dispute Rules Limits Body")}
-                      </p>
-                    </div>
+                  <div className="mt-4">
+                    <p className="text-xs text-slate-700 leading-relaxed">
+                      {known(
+                        "Open a case within 72 hours of the completed or scheduled appointment. Only one open case is allowed per booking. The opposing party has 48 hours to submit evidence or a defense. Decisions consider platform records, timestamped photos, and written extra-scope approvals.",
+                      )}
+                    </p>
+                    <a
+                      href="/disputes"
+                      className="mt-3 inline-block rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-900"
+                    >
+                      {known("Open Dispute / Dispute Center")}
+                    </a>
                   </div>
                 </section>
 
@@ -4854,10 +4959,13 @@ export default function HomePage() {
                           {booking.status === "Confirmed" && (
                             <button
                               type="button"
-                              onClick={() => completeBooking(booking.code)}
-                              className="mt-3 w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2.5 text-sm font-bold text-emerald-800"
+                              disabled={completionInFlightRef.current}
+                              onClick={() => confirmProCompletion(booking.code)}
+                              className="mt-3 w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2.5 text-sm font-bold text-emerald-800 disabled:opacity-60"
                             >
-                              {t("Mark as Completed")}
+                              {completionInFlightRef.current
+                                ? t("Confirming job completion...")
+                                : t("Confirm Job Completed")}
                             </button>
                           )}
                           {isSupabaseConfigured && booking.id && (
@@ -7045,73 +7153,18 @@ export default function HomePage() {
                         compact
                       />
                     </div>
-                    {booking.status === "Completed" && (
+                    {booking.status === "Confirmed" && !booking.customerCompletedAt && (
                       <section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
                         <h4 className="text-sm font-bold text-amber-950">
-                          {t("Rate your service")}
+                          {t("Confirm Job Completed")}
                         </h4>
-                        {booking.customerRating ? (
-                          <div className="mt-2">
-                            <p
-                              className="text-sm font-bold text-amber-700"
-                              aria-label={t("{count} out of 5 stars", {
-                                count: booking.customerRating,
-                              })}
-                            >
-                              {"★".repeat(booking.customerRating)}
-                              {"☆".repeat(5 - booking.customerRating)}
-                            </p>
-                            <p className="mt-1 text-sm text-slate-700">
-                              {booking.customerReview}
-                            </p>
-                          </div>
-                        ) : (
-                          <>
-                            <div
-                              className="mt-2 flex gap-1"
-                              role="group"
-                              aria-label={t("Choose a star rating")}
-                            >
-                              {[1, 2, 3, 4, 5].map((rating) => (
-                                <button
-                                  key={rating}
-                                  type="button"
-                                  onClick={() =>
-                                    setReviewDrafts((current) => ({
-                                      ...current,
-                                      [booking.code]: {
-                                        ...(current[booking.code] ?? {
-                                          rating: 5,
-                                          comment: "",
-                                        }),
-                                        rating,
-                                      },
-                                    }))
-                                  }
-                                  aria-label={t(
-                                    rating === 1
-                                      ? "{count} star"
-                                      : "{count} stars",
-                                    { count: rating },
-                                  )}
-                                  aria-pressed={
-                                    (reviewDrafts[booking.code]?.rating ??
-                                      5) === rating
-                                  }
-                                  className={`text-2xl ${
-                                    rating <=
-                                    (reviewDrafts[booking.code]?.rating ?? 5)
-                                      ? "text-amber-500"
-                                      : "text-slate-300"
-                                  }`}
-                                >
-                                  ★
-                                </button>
-                              ))}
-                            </div>
-                            <textarea
-                              value={reviewDrafts[booking.code]?.comment ?? ""}
-                              onChange={(event) =>
+                        <div className="mt-2 flex gap-1" role="group" aria-label={t("Choose a star rating")}>
+                          {[1, 2, 3, 4, 5].map((rating) => (
+                            <button
+                              key={rating}
+                              type="button"
+                              disabled={completionInFlightRef.current}
+                              onClick={() =>
                                 setReviewDrafts((current) => ({
                                   ...current,
                                   [booking.code]: {
@@ -7119,29 +7172,88 @@ export default function HomePage() {
                                       rating: 5,
                                       comment: "",
                                     }),
-                                    comment: event.target.value,
+                                    rating,
                                   },
                                 }))
                               }
-                              maxLength={500}
-                              rows={3}
-                              placeholder={t(
-                                "Share a few details about your experience",
+                              aria-label={t(
+                                rating === 1 ? "{count} star" : "{count} stars",
+                                { count: rating },
                               )}
-                              className="mt-2 w-full resize-y rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => saveReview(booking.code)}
-                              disabled={
-                                !reviewDrafts[booking.code]?.comment.trim()
+                              aria-pressed={
+                                (reviewDrafts[booking.code]?.rating ?? 5) ===
+                                rating
                               }
-                              className="mt-2 w-full rounded-lg bg-amber-600 py-2 text-xs font-bold text-white disabled:opacity-50"
+                              className={`text-2xl ${
+                                rating <=
+                                (reviewDrafts[booking.code]?.rating ?? 5)
+                                  ? "text-amber-500"
+                                  : "text-slate-300"
+                              }`}
                             >
-                              {t("Submit Review")}
+                              ★
                             </button>
-                          </>
-                        )}
+                          ))}
+                        </div>
+                        <textarea
+                          value={reviewDrafts[booking.code]?.comment ?? ""}
+                          onChange={(event) =>
+                            setReviewDrafts((current) => ({
+                              ...current,
+                              [booking.code]: {
+                                ...(current[booking.code] ?? {
+                                  rating: 5,
+                                  comment: "",
+                                }),
+                                comment: event.target.value,
+                              },
+                            }))
+                          }
+                          maxLength={500}
+                          rows={3}
+                          placeholder={t("Share a few details about your experience")}
+                          className="mt-2 w-full resize-y rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm"
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            completionInFlightRef.current ||
+                            !reviewDrafts[booking.code]?.comment.trim()
+                          }
+                          onClick={() =>
+                            confirmCustomerCompletion(
+                              booking.code,
+                              reviewDrafts[booking.code]?.rating ?? 5,
+                              reviewDrafts[booking.code]?.comment ?? "",
+                            )
+                          }
+                          className="mt-2 w-full rounded-lg bg-amber-600 py-2 text-xs font-bold text-white disabled:opacity-50"
+                        >
+                          {completionInFlightRef.current
+                            ? t("Confirming job completion...")
+                            : t("Submit Review")}
+                        </button>
+                      </section>
+                    )}
+                    {booking.status === "Completed" && booking.customerRating && (
+                      <section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                        <h4 className="text-sm font-bold text-amber-950">
+                          {t("Rate your service")}
+                        </h4>
+                        <div className="mt-2">
+                          <p
+                            className="text-sm font-bold text-amber-700"
+                            aria-label={t("{count} out of 5 stars", {
+                              count: booking.customerRating,
+                            })}
+                          >
+                            {"★".repeat(booking.customerRating)}
+                            {"☆".repeat(5 - booking.customerRating)}
+                          </p>
+                          <p className="mt-1 text-sm text-slate-700">
+                            {booking.customerReview}
+                          </p>
+                        </div>
                       </section>
                     )}
                   </article>

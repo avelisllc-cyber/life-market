@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import {
+  DEFAULT_COMMISSION_RATES,
   setActiveCommissionRates,
 } from '@/lib/payout';
 import { loadPublicCommissionRates } from '@/lib/lifemarket/public-commission-rates';
@@ -22,8 +23,9 @@ export function useCommissionRates(): 'loading' | 'ready' | 'error' {
       setStatus('ready');
     }).catch((error: unknown) => {
       if (!active) return;
-      console.error('Could not load commission rates:', error);
-      setStatus('error');
+      console.warn('Could not load commission rates; using defaults.', error);
+      setActiveCommissionRates(DEFAULT_COMMISSION_RATES);
+      setStatus('ready');
     });
     return () => {
       active = false;

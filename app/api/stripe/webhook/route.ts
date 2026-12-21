@@ -4,6 +4,7 @@ import { getServiceClient } from '@/lib/supabase/service';
 import { configuredStripeKey, configuredWebhookSecret } from '@/lib/stripe-config';
 import { syncAdminRefund } from '@/lib/lifemarket/admin-refunds';
 import { reconcileCheckoutSession } from '@/lib/checkout-reconciliation';
+import { sendPaymentConfirmationEmails } from '@/lib/lifemarket/payment-emails';
 
 export async function POST(request: NextRequest) {
   const key = configuredStripeKey();
@@ -99,5 +100,12 @@ export async function POST(request: NextRequest) {
   if (session.payment_status !== 'paid') return NextResponse.json({ received: true });
   const result = await reconcileCheckoutSession(service, session);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+
+  const bookingId = session.metadata?.booking_id?.trim();
+  if (bookingId) {
+    await sendPaymentConfirmationEmails(service, bookingId).catch((error) => {
+      console.error('Post-payment confirmation emails failed:', session.id, error instanceof Error ? error.message : error);
+    });
+  }
   return NextResponse.json({ received: true });
 }
