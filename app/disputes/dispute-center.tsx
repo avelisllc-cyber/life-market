@@ -315,7 +315,7 @@ export default function DisputeCenter({
   disputeId?: string;
 }) {
   const router = useRouter();
-  const { language, t, known } = useLanguage();
+  const { known } = useLanguage();
   const isAdmin = useAdminAccess();
   const supabase = getSupabaseClient();
   const [userId, setUserId] = useState("");
@@ -339,7 +339,6 @@ export default function DisputeCenter({
   const [description, setDescription] = useState("");
   const [descriptionError, setDescriptionError] = useState("");
   const [timestampAt, setTimestampAt] = useState("");
-  const [timestampAtError, setTimestampAtError] = useState("");
   const [timestampNotes, setTimestampNotes] = useState("");
   const [exceptionalCase, setExceptionalCase] = useState(false);
   const [exceptionalReason, setExceptionalReason] = useState("");
@@ -907,15 +906,6 @@ export default function DisputeCenter({
     }
   }
 
-  function onFilesChange(
-    event: ChangeEvent<HTMLInputElement>,
-    setSelected: (files: File[]) => void,
-  ) {
-    const selected = acceptedFiles(event);
-    setSelected(selected);
-    event.currentTarget.value = "";
-  }
-
   return (
     <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -1123,9 +1113,6 @@ export default function DisputeCenter({
                 <p className="text-xs text-slate-500">{known("HH:mm")}</p>
               </div>
             </div>
-            {timestampAtError && (
-              <p className="mt-1 text-xs text-rose-600">{timestampAtError}</p>
-            )}
             <label className="block text-sm font-semibold mt-3">
               {known("Additional timing details")}
               <textarea

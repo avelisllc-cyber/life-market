@@ -360,6 +360,8 @@ test('reconciliation confirms a booking even when the stored session link is sta
         select() { mode = 'select'; return this; },
         update() { mode = 'update'; isUpdate = true; return this; },
         eq(column, value) {
+          // `value` is intentionally unused: the mock only tracks filter columns.
+          void value;
           if (mode === 'update') {
             if (column === 'id' || column === 'code') return this;
             if (column === 'total_amount' || column === 'payment_status') return this;

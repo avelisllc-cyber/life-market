@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   calculateCheckoutAmounts,
@@ -97,8 +98,6 @@ import {
   subscribeToBookingMessages,
   syncLocalCustomerData,
   writeLocalBookings,
-  loadBookingProofRows,
-  loadBookingProofUrls,
   fetchBookingProofSignedUrls,
   normalizeStoragePath,
   toLocalRow,
@@ -1778,6 +1777,7 @@ export default function HomePage() {
   );
   const accountUserIdRef = useRef<string | null>(null);
   const accountUserEmailRef = useRef<string | undefined>(undefined);
+  const router = useRouter();
   const accountProIdsRef = useRef<string[]>([]);
   const conflictNoticeCodeRef = useRef<string | null>(null);
   const verifiedResolvedCodesRef = useRef(new Set<string>());
@@ -8088,9 +8088,9 @@ onClick={async () => {
                             <button
                               type="button"
                               onClick={() => {
-                                window.location.href = `/disputes?bookingId=${encodeURIComponent(
-                                  booking.id,
-                                )}`;
+                                router.push(
+                                  `/disputes?bookingId=${encodeURIComponent(booking.id)}`,
+                                );
                               }}
                               className="w-full rounded-lg border border-slate-200 bg-white py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
                             >
