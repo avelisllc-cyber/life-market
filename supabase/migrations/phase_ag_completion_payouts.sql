@@ -169,6 +169,19 @@ begin
      set payout_status = b.payout_status
    where id = p_booking_id
   returning * into b;
+
+  -- Keep the provider_payouts ledger row consistent with the gating: if there
+  -- is an open dispute, hold the ledger row; otherwise leave its clearance/
+  -- processing state to the release route (which only moves it when the
+  -- provider is ready and there is no dispute). This prevents the phase_ac
+  -- finalize trigger from leaving a disputed booking in a releasable state.
+  if v_has_open_dispute then
+    update public.provider_payouts
+       set status = 'on_hold', updated_at = now()
+     where booking_id = p_booking_id
+       and status in ('pending_clearance', 'available');
+  end if;
+
   return b;
 end;
 $$;

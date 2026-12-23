@@ -144,7 +144,13 @@ export async function POST(request: NextRequest) {
   if (!isCustomer) {
     return NextResponse.json({ error: 'Only the customer can confirm job completion and submit a review.' }, { status: 403 });
   }
-  if (b.payment_status !== 'paid' || b.status !== 'confirmed') {
+  // Customer can confirm while the job is still awaiting the other party
+  // ('confirmed') or after the pro has marked it done ('pending_confirmation').
+  // Re-confirming an already-completed/cancelled job is rejected (409) for idempotency.
+  const canConfirm =
+    b.payment_status === 'paid' &&
+    (b.status === 'confirmed' || b.status === 'pending_confirmation');
+  if (!canConfirm) {
     return NextResponse.json({ error: 'Job completion requires a paid, confirmed booking.' }, { status: 409 });
   }
   const rating = typeof body.rating === 'number' ? body.rating : null;
