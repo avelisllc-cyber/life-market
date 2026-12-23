@@ -55,6 +55,61 @@ type NotificationIdentity = {
   metadata: Record<string, unknown>;
 };
 
+const PROOF_TITLE_PATTERNS = [
+  /before\s*\/\s*after\s*proof\s*uploaded/i,
+  /service\s*proof/i,
+];
+
+const PROOF_BODY_PATTERNS = [
+  /service\s*proof/i,
+  /before\s*\/\s*after\s*proof/i,
+];
+
+export function isProofNotification(notification: {
+  type?: string;
+  title?: string;
+  body?: string;
+  metadata?: Record<string, unknown>;
+}): boolean {
+  if (!notification) return false;
+  const type = String(notification.type ?? "").toLowerCase();
+  if (type.includes("proof") || type.includes("before_after")) return true;
+  const title = String(notification.title ?? "");
+  const body = String(notification.body ?? "");
+  if (PROOF_TITLE_PATTERNS.some((pattern) => pattern.test(title))) return true;
+  if (PROOF_BODY_PATTERNS.some((pattern) => pattern.test(body))) return true;
+  const metadata = notification.metadata ?? {};
+  for (const value of Object.values(metadata)) {
+    if (typeof value !== "string") continue;
+    if (PROOF_BODY_PATTERNS.some((pattern) => pattern.test(value))) return true;
+  }
+  return false;
+}
+
+export function filterProofNotifications<T extends {
+  type?: string;
+  title?: string;
+  body?: string;
+  metadata?: Record<string, unknown>;
+}>(notifications: T[]): T[] {
+  return notifications.filter((notification) => !isProofNotification(notification));
+}
+
+export function removeProofNotificationsFromStorage(key: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    const kept = filterProofNotifications(parsed as never[]);
+    if (kept.length === parsed.length) return;
+    window.localStorage.setItem(key, JSON.stringify(kept));
+  } catch {
+    // Ignore corrupted storage.
+  }
+}
+
 export function findNotificationBooking<T extends BookingIdentity>(
   metadata: Record<string, unknown>,
   bookings: T[],

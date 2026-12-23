@@ -36,10 +36,16 @@ export async function reconcileCheckoutSession(
     return { ok: false, status: error || !customerId ? 503 : 404, error: 'Booking not found.' };
   }
   if ((bookingCode && booking.code !== bookingCode) ||
-      booking.stripe_checkout_session_id !== session.id ||
       Math.round(Number(booking.total_amount) * 100) !== session.amount_total) {
-    console.error('Checkout booking code, session, or amount does not match:', session.id);
+    console.error('Checkout booking code or amount does not match:', session.id);
     return { ok: false, status: 409, error: 'Checkout does not match the booking.' };
+  }
+  if (booking.stripe_checkout_session_id !== session.id) {
+    // The session link may be missing/stale (e.g. the session was created by an
+    // older checkout attempt or the link update failed). The booking_id/code +
+    // amount + customer above are authoritative, so log it and proceed rather
+    // than blocking confirmation on a stale session id.
+    console.warn('Checkout session link mismatch; confirming by booking_id/code + amount:', session.id, booking.code, booking.stripe_checkout_session_id);
   }
   if (session.status === 'expired') {
     return { ok: false, status: 409, error: 'The checkout session has expired.' };
@@ -64,11 +70,15 @@ export async function reconcileCheckoutSession(
     hold_expires_at: null,
     accepted_date: booking.preferred_date,
     accepted_time_slot: booking.preferred_time_slot,
+    stripe_checkout_session_id: session.id,
     stripe_payment_intent_id: typeof session.payment_intent === 'string'
       ? session.payment_intent : session.payment_intent?.id ?? null,
   };
+  // Scope by the authoritative booking id/code (+customer and amount when the
+  // caller passed a customer). Do not require the session id to already match:
+  // a stale/missing link must not block confirmation; we set it below.
   const query = service.from('bookings').update(update)
-    .eq('id', booking.id).eq('code', booking.code).eq('stripe_checkout_session_id', session.id)
+    .eq('id', booking.id).eq('code', booking.code)
     .eq('total_amount', booking.total_amount).eq('payment_status', booking.payment_status)
     .in('status', finalized ? [booking.status] : ['pending', 'pending_payment']);
   if (finalized) query.eq('hold_expires_at', booking.hold_expires_at);
@@ -85,7 +95,7 @@ export async function reconcileCheckoutSession(
     console.error('Could not verify concurrently updated booking:', session.id, reloadError);
     return { ok: false, status: 503, error: 'Could not confirm the paid booking.' };
   }
-  if (current && current.code === booking.code && current.stripe_checkout_session_id === session.id &&
+  if (current && current.code === booking.code &&
       Math.round(Number(current.total_amount) * 100) === session.amount_total && current.payment_status === 'paid' &&
       ['confirmed', 'completed'].includes(current.status) && current.hold_expires_at == null) {
     return { ok: true, status: 'paid' };

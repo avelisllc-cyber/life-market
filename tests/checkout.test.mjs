@@ -14,6 +14,7 @@ const mocks = {
   '@/lib/booking-cron': 'export const developmentHoldCleanupEnabled = () => Boolean(globalThis.checkoutTestDevelopment); export const scheduleDevelopmentHoldCleanup = (id, expires, cleanup) => { globalThis.checkoutTestScheduled = { id, expires, cleanup }; };',
   '@/lib/checkout-readiness': 'export const checkoutReadiness = () => globalThis.checkoutTestReadiness ?? ({ ready: true });',
   '@/lib/booking-holds': 'export const cleanupBookingHolds = async () => ({ processed: 0, failures: 0 });',
+  'server-only': 'export {};',
 };
 const files = {
   '@/lib/payout': '../lib/payout.ts',
@@ -29,6 +30,7 @@ registerHooks({
 });
 const { POST } = await import('../app/api/checkout/route.ts');
 const { POST: reserve } = await import('../app/api/bookings/route.ts');
+const { reconcileCheckoutSession } = await import('../lib/checkout-reconciliation.ts');
 
 test('checkout readiness becomes a warning state without throwing or enabling payments', () => {
   const unavailable = checkoutConfigState({ ready: false, mode: 'stripe', error: 'Missing STRIPE_WEBHOOK_SECRET' }, true);
@@ -344,4 +346,61 @@ test('booking reserves the slot without creating a Stripe session and returns 40
       if (scenario === 'occupied' || scenario === 'lookup-error') assert.equal(calls.includes('insert'), false);
     }
   }
+});
+
+test('reconciliation confirms a booking even when the stored session link is stale/missing', async () => {
+  const updates = [];
+  globalThis.checkoutTestService = {
+    auth: { getUser: async () => ({ data: { user: { id: 'customer-1' } }, error: null }) },
+    from(table) {
+      assert.equal(table, 'bookings');
+      let mode = 'select';
+      let isUpdate = false;
+      const builder = {
+        select() { mode = 'select'; return this; },
+        update() { mode = 'update'; isUpdate = true; return this; },
+        eq(column, value) {
+          if (mode === 'update') {
+            if (column === 'id' || column === 'code') return this;
+            if (column === 'total_amount' || column === 'payment_status') return this;
+            if (column === 'status') return this;
+            if (column === 'hold_expires_at') return this;
+            if (column === 'customer_id') return this;
+            // stripe_checkout_session_id should NOT be a required filter anymore
+            assert.notEqual(column, 'stripe_checkout_session_id');
+            return this;
+          }
+          return this;
+        },
+        in() { return this; },
+        maybeSingle() {
+          if (isUpdate) {
+            updates.push({ confirmed: true });
+            return Promise.resolve({ data: { id: 'booking-123' }, error: null });
+          }
+          return Promise.resolve({
+            data: {
+              id: 'booking-123', code: 'LM-123', status: 'pending_payment',
+              payment_status: 'pending', preferred_date: '2026-12-20',
+              preferred_time_slot: 'morning', total_amount: 105,
+              // stale/different session link than the one being reconciled
+              stripe_checkout_session_id: 'cs_stale',
+              hold_expires_at: new Date(Date.now() + 600000).toISOString(),
+            },
+            error: null,
+          });
+        },
+      };
+      return builder;
+    },
+  };
+  const session = {
+    id: 'cs_fresh', mode: 'payment', currency: 'usd', amount_total: 10500,
+    status: 'complete', payment_status: 'paid', livemode: false,
+    payment_intent: 'pi_123',
+    metadata: { booking_id: 'booking-123', booking_code: 'LM-123' },
+  };
+  const result = await reconcileCheckoutSession(globalThis.checkoutTestService, session, 'customer-1');
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(updates, [{ confirmed: true }]);
 });

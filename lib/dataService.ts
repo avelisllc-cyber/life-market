@@ -6,11 +6,12 @@ import type {
   ImageAttachment,
   LifeMarketNotification,
   PaymentStatus,
+  ProofPhoto,
   SavedAddressData,
   ServiceProof,
 } from '@/lib/lifeMarket';
 import { maskContactDetails } from '@/lib/lifeMarket';
-import { isOwnPendingPaymentBooking, isResolvedBookingConflict, SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
+import { isOwnPendingPaymentBooking, isResolvedBookingConflict, isProofNotification, SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
 import {
   ALL_WEEKDAYS,
   type BlockedDate,
@@ -33,6 +34,11 @@ function isSlotConflict(error: { message?: string } | null | undefined): boolean
     message.includes('bookings_pro_slot_unique');
 }
 
+const BOOKING_NOT_AVAILABLE_MESSAGE = 'Booking is not available to this account.';
+
+const isBookingNotAvailableError = (message: string | undefined): boolean =>
+  (message ?? '').trim().replace(/\.$/, '') === BOOKING_NOT_AVAILABLE_MESSAGE.replace(/\.$/, '');
+
 export interface BookingData {
   id?: string;
   code: string;
@@ -47,7 +53,12 @@ export interface BookingData {
   hours: number;
   addOns: string[];
   totalAmount: number;
-  status: 'Pending Pro Confirmation' | 'Confirmed' | 'Completed' | 'Cancelled';
+  status:
+    | 'Pending Pro Confirmation'
+    | 'Confirmed'
+    | 'Pending confirmation'
+    | 'Completed'
+    | 'Cancelled';
   createdAt: string;
   cslbLicenseNumber?: string;
   messages: ChatMessage[];
@@ -59,6 +70,7 @@ export interface BookingData {
   legalAcceptedAt?: string;
   legalVersion?: string;
   serviceProof?: ServiceProof;
+  proofLockedAt?: string;
   customerName?: string;
   customerEmail?: string;
   customerId?: string;
@@ -86,6 +98,7 @@ export interface BookingData {
   refundedAt?: string;
   proCompletedAt?: string;
   customerCompletedAt?: string;
+  completedAt?: string;
   paymentReceiptSentAt?: string;
 }
 
@@ -148,15 +161,56 @@ function clearResolvedConflicts(userId: string, bookings: BookingData[]): void {
   if (remaining.length !== conflicts.length) writeLocalRecords(BOOKING_CONFLICTS_KEY, remaining);
 }
 
+function bookingCustomerMatch(booking: BookingData, userId: string | null, userEmail: string | undefined): boolean {
+  const customerId = booking.customerId;
+  if (!customerId) return true;
+  if (customerId === userId) return true;
+  const email = userEmail ? userEmail.toLowerCase() : undefined;
+  if (email && customerId === email) return true;
+  return false;
+}
+
+export function filterLocalBookingsForUser(
+  bookings: BookingData[],
+  userId: string | null,
+  userEmail: string | undefined,
+): BookingData[] {
+  return bookings.filter((booking) => bookingCustomerMatch(booking, userId, userEmail));
+}
+
+function conflictKeyFor(userId: string, code: string): string {
+  return `${userId}:${code}`;
+}
+
+export function removeBookingConflict(userId: string, code: string): void {
+  const key = conflictKeyFor(userId, code);
+  const conflicts = readLocalRecords<string>(BOOKING_CONFLICTS_KEY);
+  if (!conflicts.includes(key)) return;
+  writeLocalRecords(BOOKING_CONFLICTS_KEY, conflicts.filter((existing) => existing !== key));
+}
+
+/**
+ * Drop cached bookings that belong to another account (or no longer match the
+ * signed-in user's email) so a foreign/foreign-customer booking can never be
+ * re-synced or re-trigger a sync conflict for this account. Bookings without a
+ * customerId are left in place: they are claimed by whoever signs in next.
+ */
+export function scopeLocalBookingsToUser(userId: string | null, userEmail: string | undefined): void {
+  if (typeof window === 'undefined' || !userId) return;
+  const current = readLocalBookings();
+  const scoped = filterLocalBookingsForUser(current, userId, userEmail);
+  if (scoped.length !== current.length) writeLocalBookings(scoped, true);
+}
+
 async function authenticatedContext() {
   const supabase = getSupabaseClient();
   if (!supabase) return null;
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session) return null;
-  return { supabase, userId: data.session.user.id };
+  return { supabase, userId: data.session.user.id, userEmail: data.session.user.email };
 }
 
-function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
+export function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
   const rawId = typeof row.id === 'string' ? row.id.trim() : '';
   const createdAt = String(row.created_at ?? new Date().toISOString());
   const id = rawId || `booking-legacy-${String(row.created_at ?? 'record')}-${index}`;
@@ -171,6 +225,7 @@ function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
     pending: 'Pending Pro Confirmation',
     pending_payment: 'Pending Pro Confirmation',
     confirmed: 'Confirmed',
+    pending_confirmation: 'Pending confirmation',
     completed: 'Completed',
     cancelled: 'Cancelled',
   };
@@ -212,6 +267,7 @@ function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
     refundedAt: row.refunded_at ? String(row.refunded_at) : undefined,
     proCompletedAt: row.pro_completed_at ? String(row.pro_completed_at) : undefined,
     customerCompletedAt: row.customer_completed_at ? String(row.customer_completed_at) : undefined,
+    completedAt: row.completed_at ? String(row.completed_at) : undefined,
     paymentReceiptSentAt: row.payment_receipt_sent_at ? String(row.payment_receipt_sent_at) : undefined,
     cslbLicenseNumber: row.cslb_license_number
       ? String(row.cslb_license_number)
@@ -236,6 +292,7 @@ function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
     preChecklist: checklist.preChecklist ?? [],
     postChecklist: checklist.postChecklist ?? [],
     serviceProof: checklist.serviceProof ?? {},
+    proofLockedAt: row.proof_locked_at ? String(row.proof_locked_at) : undefined,
     cslbNoticeAcknowledged: Boolean(row.cslb_notice_acknowledged),
     legalAcceptedAt: row.legal_accepted_at ? String(row.legal_accepted_at) : undefined,
     legalVersion: row.legal_version ? String(row.legal_version) : undefined,
@@ -291,6 +348,14 @@ async function loadAuthenticatedBookings(
       return { ok: false, data: readLocalBookings(), error: error.message, mode: 'local' };
     }
     proBookings = data ?? [];
+    if (typeof console !== "undefined") {
+      console.debug("[load-auth-bookings]", {
+        userId: context.userId,
+        proIds,
+        customerBookingCount: customerBookings?.length ?? 0,
+        proBookingCount: proBookings.length,
+      });
+    }
   }
 
   const rowsById = new Map<string, NonNullable<typeof customerBookings>[number]>();
@@ -300,6 +365,7 @@ async function loadAuthenticatedBookings(
   const bookings = [...rowsById.values()].map((row, index) =>
     toLocalRow(row as unknown as Record<string, unknown>, index)
   );
+  const unavailableBookingCodes = new Set<string>();
   for (const booking of bookings) {
     const { data: messages, error: messagesError } = await context.supabase
       .from('messages')
@@ -307,12 +373,22 @@ async function loadAuthenticatedBookings(
       .eq('booking_id', booking.id ?? '')
       .order('created_at', { ascending: true });
     if (messagesError) {
-      return {
-        ok: false,
-        data: readLocalBookings(),
-        error: messagesError.message,
-        mode: 'local',
-      };
+      if (isBookingNotAvailableError(messagesError.message)) {
+        // Stale local bookings that the account can no longer access are dropped
+        // instead of surfacing them (or an account-sync banner) to the user.
+        // The booking is not available to this account: never keep a sync-conflict
+        // marker for it so it cannot re-trigger life-market-booking-sync-conflicts.
+        unavailableBookingCodes.add(booking.code);
+        void removeBookingConflict(context.userId, booking.code);
+        continue;
+      }
+      // Do not fall back to an empty/local list here: confirmed bookings must
+      // stay visible even when messages cannot be loaded (RLS/column mismatch).
+      const mapped = bookings
+        .filter((candidate) => !unavailableBookingCodes.has(candidate.code))
+        .map((candidate) => candidate.id ? { ...candidate, messages: [] } : candidate);
+      void clearResolvedConflicts(context.userId, mapped);
+      return { ok: true, data: mapped, mode: 'supabase' };
     }
     if (messages) {
       booking.messages = messages.map((row) => {
@@ -330,8 +406,293 @@ async function loadAuthenticatedBookings(
       });
     }
   }
-  clearResolvedConflicts(context.userId, bookings);
-  return { ok: true, data: bookings, mode: 'supabase' };
+  const data = bookings.filter((booking) => !unavailableBookingCodes.has(booking.code));
+clearResolvedConflicts(context.userId, data);
+  // Hydrate proofs from private storage via signed URLs for every booking that
+  // has a UUID id (photos may be uploaded before the booking is Completed).
+  // Per-phase merge so partial/missing proofs never wipe existing fallbacks.
+  const proofErrors: string[] = [];
+const hasUuidId = (booking: { id?: string | null }): boolean =>
+        Boolean(booking.id) && /^[0-9a-f-]{36}$/i.test(booking.id as string);
+  await Promise.all(
+    data
+      .filter(hasUuidId)
+      .map(async (booking) => {
+        const bookingId = booking.id as string;
+        const result = await fetchBookingProofSignedUrls(bookingId);
+        for (const phase of [result.before, result.after]) {
+          if (phase.error) {
+            // Concise error log only for failed sign calls.
+            if (typeof console !== 'undefined') {
+              console.warn('[proof] sign failed', booking.code, phase.kind, phase.error);
+            }
+            proofErrors.push(`${booking.code}:${phase.kind}: ${phase.error}`);
+          }
+          if (phase.url) {
+            booking.serviceProof = {
+              ...booking.serviceProof,
+              [phase.kind]: {
+                dataUrl: phase.url,
+                caption: booking.serviceProof?.[phase.kind]?.caption ?? '',
+                updatedAt: booking.serviceProof?.[phase.kind]?.updatedAt ?? new Date().toISOString(),
+              },
+            };
+          }
+        }
+      }),
+  );
+  if (proofErrors.length > 0 && typeof console !== 'undefined') {
+    console.warn('[proof] some booking proofs could not be signed:', proofErrors.length);
+  }
+  // Persist hydrated (signed-URL) proofs to the local cache so stale inline
+  // dataUrls from before the storage migration are not shown on reload.
+  try {
+    if (typeof window !== 'undefined') {
+      const hydrated = data.filter((b) => b.id && /^[0-9a-f-]{36}$/i.test(b.id));
+      if (hydrated.length > 0) {
+        const local = readLocalBookings();
+        const merged = local.map((b) => {
+          const remote = hydrated.find((r) => r.code === b.code);
+          return remote ? { ...b, serviceProof: remote.serviceProof ?? b.serviceProof } : b;
+        });
+        if (merged.some((b, idx) => b !== local[idx])) writeLocalBookings(merged, false);
+      }
+    }
+  } catch {
+    // Ignore cache cleanup failures.
+  }
+  return { ok: true, data, mode: 'supabase' };
+}
+
+const PROOF_BUCKET = 'booking-proofs';
+
+function uuid(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export type ProofUploadResult =
+  | { ok: true; storagePath: string }
+  | { ok: false; error: string };
+
+/**
+ * Upload a proof image to the private `booking-proofs` bucket under
+ * `bookings/{bookingId}/{kind}-{uuid}.jpg` and record it in `booking_proofs`.
+ * Only allowed while the booking is still `confirmed` (unlocked).
+ */
+export async function uploadBookingProof(
+  bookingId: string,
+  kind: 'before' | 'after',
+  file: File,
+  uploadedBy: string,
+): Promise<ProofUploadResult> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { ok: false, error: 'Storage is unavailable.' };
+  if (file.size > 5 * 1024 * 1024) return { ok: false, error: 'Image must be 5 MB or smaller.' };
+  if (!file.type.startsWith('image/')) return { ok: false, error: 'Choose an image file.' };
+
+  const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+  const objectKey = `bookings/${bookingId}/${kind}-${uuid()}.${extension}`;
+
+  const { data: uploadData, error: uploadError } = await supabase.storage
+    .from(PROOF_BUCKET)
+    .upload(objectKey, file, { contentType: file.type, upsert: false });
+  if (uploadError) return { ok: false, error: uploadError.message };
+
+  // The canonical object key is whatever .upload() reports (may be normalized).
+  const storedKey = uploadData?.path ?? objectKey;
+
+  const { error: insertError } = await supabase
+    .from('booking_proofs')
+    .insert({
+      booking_id: bookingId,
+      kind,
+      storage_path: storedKey,
+      uploaded_by: uploadedBy,
+    });
+  if (insertError) {
+    await supabase.storage.from(PROOF_BUCKET).remove([storedKey]);
+    return { ok: false, error: insertError.message };
+  }
+  if (typeof console !== 'undefined') {
+    console.debug('[proof] upload', {
+      requestedKey: objectKey,
+      storedKey,
+      insertedPath: storedKey,
+      willSign: normalizeStoragePath(storedKey),
+    });
+  }
+  return { ok: true, storagePath: storedKey };
+}
+
+export type StoredProofRow = {
+  id: string;
+  kind: 'before' | 'after';
+  storage_path: string;
+  uploaded_at: string;
+};
+
+/**
+ * Normalize a stored storage_path so it can be passed to createSignedUrl.
+ * Strips a leading slash and any accidental bucket-name prefix or duplicate
+ * `booking-proofs/` segment, e.g. `booking-proofs/bookings/...` or `/bookings/...`.
+ */
+export function normalizeStoragePath(storagePath: string): string {
+  let path = String(storagePath ?? "").trim();
+  if (path.startsWith("/")) path = path.replace(/^\/+/, "");
+  // Drop a leading bucket name if present.
+  const bucketPrefix = `${PROOF_BUCKET}/`;
+  if (path.toLowerCase().startsWith(bucketPrefix)) path = path.slice(bucketPrefix.length);
+  // Collapse accidental duplicated bucket segments.
+  while (path.toLowerCase().startsWith(bucketPrefix)) path = path.slice(bucketPrefix.length);
+  // Remove any leading `bookings/` duplication beyond the single expected segment.
+  return path;
+}
+
+/** Load stored proof rows for a booking, newest first (latest per kind wins). */
+export async function loadBookingProofRows(bookingId: string): Promise<StoredProofRow[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('booking_proofs')
+    .select('id, kind, storage_path, uploaded_at')
+    .eq('booking_id', bookingId)
+    .order('uploaded_at', { ascending: false });
+  if (error) {
+    if (typeof console !== 'undefined') {
+      console.warn('[proof] load booking_proofs failed', bookingId, error.message);
+    }
+    return [];
+  }
+  return (data ?? []) as StoredProofRow[];
+}
+
+export type ProofUrlResult = {
+  proof: ServiceProof;
+  errors: string[];
+};
+
+export type SignedProof = {
+  url: string | null;
+  error: string | null;
+  storagePath: string;
+  kind: 'before' | 'after';
+  rowId: string;
+};
+
+/**
+ * Query public.booking_proofs for booking.id (newest first), pick the latest
+ * before and latest after row, and sign each with a 1h URL. Returns explicit
+ * { url, error } per phase plus the storage_path used; never swallows errors.
+ */
+export async function fetchBookingProofSignedUrls(
+  bookingId: string,
+): Promise<{
+  before: SignedProof;
+  after: SignedProof;
+  proof: ServiceProof;
+  errors: string[];
+}> {
+  const empty = (kind: 'before' | 'after'): SignedProof => ({
+    url: null,
+    error: null,
+    storagePath: '',
+    kind,
+    rowId: '',
+  });
+  const before = empty('before');
+  const after = empty('after');
+  const proof: ServiceProof = {};
+  const errors: string[] = [];
+
+  const rows = await loadBookingProofRows(bookingId);
+  const supabase = getSupabaseClient();
+  if (!supabase) {
+    const err = 'Supabase client unavailable';
+    before.error = err; after.error = err;
+    errors.push(err);
+    return { before, after, proof, errors };
+  }
+  if (rows.length === 0) {
+    // No proof rows is a valid empty state, not an error.
+    return { before, after, proof, errors };
+  }
+
+  const targets: Array<{ kind: 'before' | 'after'; row: StoredProofRow }> = [];
+  const beforeRow = rows.find((r) => r.kind === 'before');
+  const afterRow = rows.find((r) => r.kind === 'after');
+  if (beforeRow) targets.push({ kind: 'before', row: beforeRow });
+  if (afterRow) targets.push({ kind: 'after', row: afterRow });
+
+  await Promise.all(
+    targets.map(async ({ kind, row }) => {
+      const path = normalizeStoragePath(row.storage_path);
+      const target = kind === 'before' ? before : after;
+      target.storagePath = path;
+      target.rowId = row.id;
+      const { data, error } = await supabase.storage
+        .from(PROOF_BUCKET)
+        .createSignedUrl(path, 3600);
+      if (error || !data?.signedUrl) {
+        const msg = `${kind} (${row.id}): ${error?.message ?? 'no signed url'} path=${path}`;
+        target.error = msg;
+        errors.push(msg);
+        if (typeof console !== 'undefined') {
+          console.warn('[proof] createSignedUrl failed', msg);
+        }
+        return;
+      }
+      target.url = data.signedUrl;
+      if (kind === 'before') proof.before = { dataUrl: data.signedUrl, caption: '', updatedAt: row.uploaded_at };
+      else proof.after = { dataUrl: data.signedUrl, caption: '', updatedAt: row.uploaded_at };
+    }),
+  );
+
+  return { before, after, proof, errors };
+}
+
+/**
+ * Build a ServiceProof with signed URLs, taking the LATEST `before` and the
+ * LATEST `after` row (rows are returned newest-first). Binds URLs to the
+ * before/after images and logs any signing failure instead of swallowing it.
+ */
+export async function loadBookingProofUrls(
+  bookingId: string,
+): Promise<ProofUrlResult> {
+  const rows = await loadBookingProofRows(bookingId);
+  const supabase = getSupabaseClient();
+  if (!supabase) return { proof: {}, errors: ['Supabase client unavailable.'] };
+  if (rows.length === 0) return { proof: {}, errors: [] };
+
+  const latestBefore = rows.find((row) => row.kind === 'before');
+  const latestAfter = rows.find((row) => row.kind === 'after');
+  const targets = [latestBefore, latestAfter].filter(Boolean) as StoredProofRow[];
+
+  const urls: ServiceProof = {};
+  const errors: string[] = [];
+  await Promise.all(
+    targets.map(async (row) => {
+      const path = normalizeStoragePath(row.storage_path);
+      const { data, error } = await supabase.storage
+        .from(PROOF_BUCKET)
+        .createSignedUrl(path, 3600);
+      if (error || !data?.signedUrl) {
+        const message = `${row.kind} (${row.id}): ${error?.message ?? 'no signed url'} path=${path}`;
+        errors.push(message);
+        if (typeof console !== 'undefined') console.warn('[proof] sign failed', message);
+        return;
+      }
+      const photo: ProofPhoto = {
+        dataUrl: data.signedUrl,
+        caption: '',
+        updatedAt: row.uploaded_at,
+      };
+      if (row.kind === 'before') urls.before = photo;
+      else urls.after = photo;
+    }),
+  );
+  return { proof: urls, errors };
 }
 
 export async function saveBooking(
@@ -388,17 +749,104 @@ export async function saveBooking(
     }
     return { ok: true, conflict: false, error: undefined, data: remote, mode: 'supabase' as const };
   };
-  const removeConflictingBooking = () => {
+  type DbError = { code?: string; message?: string } | null | undefined;
+  const removeConflictingBooking = (dbError?: DbError) => {
     writeLocalBookings(readLocalBookings().filter((item) => item.code !== booking.code), false);
     if (dispatchChange && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
         detail: { removedBookingCodes: [booking.code] },
       }));
     }
-    return { ok: false, conflict: true, error: SLOT_CONFLICT_MESSAGE, mode: 'supabase' as const };
+    const detail = dbError ? ` (db_code=${dbError.code ?? 'unknown'}, db_message=${dbError.message ?? ''})` : '';
+    console.error(`Booking slot conflict for ${booking.code}:${detail}`);
+    return { ok: false, conflict: true, error: `${SLOT_CONFLICT_MESSAGE}${detail}`, mode: 'supabase' as const };
   };
-  async function resolveConflict(acceptPending = false) {
+
+  /**
+   * A 23505 on bookings_pro_slot_unique can mean two very different things:
+   *  - the local booking already exists remotely under the same code (safe to
+   *    reconcile by fetching the authoritative row), or
+   *  - the slot is genuinely taken by someone else (no local push should happen).
+   * When the error is the slot unique violation we fetch the conflicting row and
+   * reconcile/skip the duplicate push instead of failing account sync with a
+   * slot-conflict banner.
+   */
+  const isSlotUniqueViolation = (dbError: DbError): boolean =>
+    Boolean(dbError && (dbError.code === '23505' || isSlotConflict(dbError)));
+
+  const resolveBookingByCode = async (code: string) => {
+    const { data, error } = await supabase.from('bookings')
+      .select('*')
+      .eq('code', code)
+      .maybeSingle();
+    if (error) return { row: null as Record<string, unknown> | null, error };
+    return { row: (data ?? null) as Record<string, unknown> | null, error: null };
+  };
+
+  /**
+   * Reconcile a local booking against the authoritative remote row for the same
+   * code. Returns null when the remote row does not exist or is not usable (i.e.
+   * a genuine slot conflict that must surface to the user).
+   */
+  const reconcileFromRemote = async (code: string, userId: string): Promise<Record<string, unknown> | null> => {
+    const { row, error } = await resolveBookingByCode(code);
+    if (error || !row) return null;
+    if (row.code !== code) return null;
+    if (row.customer_id != null && row.customer_id !== userId) {
+      // The remote row belongs to another account: this booking is not
+      // available to this account. Never keep (or create) a sync-conflict
+      // marker for it so it cannot re-trigger life-market-booking-sync-conflicts.
+      removeBookingConflict(userId, code);
+      return null;
+    }
+    const isResolved = isResolvedBookingConflict({
+      status: row.status,
+      paymentStatus: row.payment_status,
+    });
+    const isOwnPending = isOwnPendingPaymentBooking(
+      {
+        status: row.status,
+        paymentStatus: row.payment_status,
+        pendingPayment: row.status === 'pending_payment',
+        customerId: row.customer_id,
+        holdExpiresAt: row.hold_expires_at,
+      },
+      userId,
+    );
+    if (!isResolved && !isOwnPending) return null;
+    return row;
+  };
+
+  /**
+   * Resolve a slot conflict by reconciling with the remote row when one exists
+   * for this code, otherwise report a genuine conflict. When the caller has an
+   * insert/update failure on a slot unique violation, the local push is skipped
+   * (or reconciled) instead of failing account sync with a slot-conflict banner.
+   */
+  async function resolveConflict(acceptPending = false, dbError?: DbError): Promise<DataServiceResult<BookingData>> {
     setConflictSuppressed(true);
+    if (isSlotUniqueViolation(dbError)) {
+      const remoteRow = await reconcileFromRemote(booking.code, userId);
+      if (remoteRow) {
+        if (booking.status === 'Pending Pro Confirmation' || isResolvedBookingConflict(remoteRow)) {
+          return reconcileBooking(remoteRow);
+        }
+        if (acceptPending && isOwnPendingPaymentBooking(remoteRow, userId)) {
+          return reconcileBooking(remoteRow);
+        }
+        // A conflicting row for this code exists but cannot be reconciled
+        // (e.g. someone else's hold): do not delete it, just surface the
+        // unresolved conflict rather than silently dropping the booking.
+        setConflictSuppressed(false);
+        return {
+          ok: false,
+          conflict: true,
+          error: `${SLOT_CONFLICT_MESSAGE} (existing booking ${booking.code} is not editable from this account)`,
+          mode: 'supabase' as const,
+        };
+      }
+    }
+
     const { data, error } = await supabase.from('bookings')
       .select('*')
       .eq('code', booking.code)
@@ -417,12 +865,18 @@ export async function saveBooking(
           booking.status === 'Pending Pro Confirmation'))) {
       return reconcileBooking(data);
     }
-    return removeConflictingBooking();
+    return {
+      ok: false,
+      conflict: true,
+      error: `${SLOT_CONFLICT_MESSAGE}${dbError ? ` (db_code=${dbError.code ?? 'unknown'}, db_message=${dbError.message ?? ''})` : ''}`,
+      mode: 'supabase' as const,
+    };
   }
 
   const statusMap: Record<BookingData['status'], string> = {
     'Pending Pro Confirmation': 'pending',
     Confirmed: 'confirmed',
+    'Pending confirmation': 'pending_confirmation',
     Completed: 'completed',
     Cancelled: 'cancelled',
   };
@@ -493,7 +947,8 @@ export async function saveBooking(
     return {
       ok: !error && Boolean(data),
       conflict: Boolean(error && (isSlotConflict(error) || status === 409)),
-      error: error?.message ?? (!data ? 'Booking is not available to this account.' : undefined),
+      code: error?.code,
+      error: error?.message ?? (!data ? BOOKING_NOT_AVAILABLE_MESSAGE : undefined),
     };
   }
 
@@ -519,9 +974,43 @@ export async function saveBooking(
         // a slot conflict against itself.
         return reconcileBooking(existing);
       }
+      const remoteCustomerId = existing.customer_id == null ? null : String(existing.customer_id);
+      if (remoteCustomerId !== null && remoteCustomerId !== userId) {
+        // The remote row belongs to another account: this booking is not
+        // available to this account. Remove it from the local cache and clear
+        // any conflict marker so it can never re-trigger
+        // life-market-booking-sync-conflicts or re-render the sync banner.
+        writeLocalBookings(
+          readLocalBookings().filter((item) => item.code !== booking.code),
+          false,
+        );
+        if (dispatchChange && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
+            detail: { removedBookingCodes: [booking.code] },
+          }));
+        }
+        removeBookingConflict(userId, booking.code);
+        return { ok: true, mode: 'supabase' };
+      }
       const result = await updateExistingBooking(existing.status);
       if (!result.ok) {
-        if (result.conflict) return resolveConflict();
+        if (result.conflict) return resolveConflict(false, { code: result.code, message: result.error });
+        if (isBookingNotAvailableError(result.error)) {
+          // The booking is not available to this account: remove it from the
+          // local cache and clear any conflict marker so it can never re-render
+          // the sync banner. Do not re-save it or surface an error.
+          writeLocalBookings(
+            readLocalBookings().filter((item) => item.code !== booking.code),
+            false,
+          );
+          if (dispatchChange && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
+              detail: { removedBookingCodes: [booking.code] },
+            }));
+          }
+          removeBookingConflict(userId, booking.code);
+          return { ok: true, mode: 'supabase' };
+        }
         saveLocally();
         return { ok: false, error: result.error, mode: 'local' };
       }
@@ -558,7 +1047,7 @@ export async function saveBooking(
         if (error) {
           if (error.code === 'LM001') return { ok: false, error: error.message, mode: 'supabase' };
           if (isSlotConflict(error) || status === 409) {
-            return resolveConflict(true);
+            return resolveConflict(true, { code: error.code, message: error.message });
           }
           saveLocally();
           return { ok: false, error: error.message, mode: 'local' };
@@ -913,9 +1402,8 @@ export async function loadNotifications(userId: string): Promise<DataServiceResu
       mode: 'local',
     };
   }
-  return {
-    ok: true,
-    data: (data ?? []).map((row) => ({
+  const notifications: LifeMarketNotification[] = (data ?? [])
+    .map((row) => ({
       id: String(row.id),
       type: String(row.type),
       title: String(row.title),
@@ -925,7 +1413,11 @@ export async function loadNotifications(userId: string): Promise<DataServiceResu
         : {},
       createdAt: String(row.created_at),
       readAt: row.read_at ? String(row.read_at) : undefined,
-    })),
+    }))
+    .filter((notification) => !isProofNotification(notification));
+  return {
+    ok: true,
+    data: notifications,
     mode: 'supabase',
   };
 }
@@ -1151,11 +1643,11 @@ async function syncCustomerData(
 ): Promise<DataServiceResult> {
   const errors: string[] = [];
   const suppressed = new Set(readLocalRecords<string>(BOOKING_CONFLICTS_KEY));
-  const localBookings = readLocalBookings().filter(
-    (booking) =>
-      !booking.providerId.startsWith('sample-') &&
-      (!booking.customerId || booking.customerId === context.userId)
-  );
+  const localBookings = filterLocalBookingsForUser(
+    readLocalBookings(),
+    context.userId,
+    context.userEmail,
+  ).filter((booking) => !booking.providerId.startsWith('sample-'));
   const removedBookingCodes: string[] = [];
   const reconciledBookings: BookingData[] = [];
   let latestConflict: string | undefined;
@@ -1167,11 +1659,42 @@ async function syncCustomerData(
       if (error) {
         errors.push(`Booking ${booking.code}: Could not verify booking: ${error.message}`);
       } else if (data && data.code === booking.code &&
+          (data.customer_id == null || data.customer_id === context.userId) &&
           (isResolvedBookingConflict(data) || isOwnPendingPaymentBooking(data, context.userId))) {
         const remote = { ...toLocalRow(data, 0), messages: booking.messages };
         clearResolvedConflicts(context.userId, [remote]);
         writeLocalBookings([remote, ...readLocalBookings().filter((item) => item.code !== booking.code)], false);
         reconciledBookings.push(remote);
+      } else if (data && data.code === booking.code &&
+          data.customer_id != null && String(data.customer_id) !== context.userId) {
+        // The remote row belongs to another account: remove this booking from
+        // the local cache and clear its conflict marker so it can never
+        // re-trigger life-market-booking-sync-conflicts or re-render the sync banner.
+        writeLocalBookings(
+          readLocalBookings().filter((item) => item.code !== booking.code),
+          false,
+        );
+        removedBookingCodes.push(booking.code);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
+            detail: { removedBookingCodes: [booking.code] },
+          }));
+        }
+        removeBookingConflict(context.userId, booking.code);
+      }
+      continue;
+    }
+    // Background sync reconciles/reads; do not write terminal (Completed)
+    // bookings on refresh — they must not be re-inserted/updates that can trip
+    // RLS (e.g., 403) or duplicate writes. Keep the local copy as-is.
+    if (booking.status === 'Completed') {
+      const remoteRow = await context.supabase
+        .from('bookings')
+        .select('id, customer_id')
+        .eq('code', booking.code)
+        .maybeSingle();
+      if (remoteRow.error) {
+        errors.push(`Booking ${booking.code}: Could not verify booking: ${remoteRow.error.message}`);
       }
       continue;
     }

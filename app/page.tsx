@@ -27,6 +27,9 @@ import {
   isLegacyDemoBooking,
   SLOT_CONFLICT_MESSAGE,
   visibleBookingNotifications,
+  filterProofNotifications,
+  isProofNotification,
+  removeProofNotificationsFromStorage,
 } from "@/lib/lifemarket/booking-display";
 import {
   isDisplayablePro,
@@ -87,11 +90,18 @@ import {
   saveCustomerReview,
   saveSavedAddress,
   saveNotification,
+  scopeLocalBookingsToUser,
   setRemoteDefaultSavedAddress,
   sendMessage,
   subscribeToBookingMessages,
   syncLocalCustomerData,
   writeLocalBookings,
+  loadBookingProofRows,
+  loadBookingProofUrls,
+  fetchBookingProofSignedUrls,
+  normalizeStoragePath,
+  toLocalRow,
+  uploadBookingProof,
   type BookingData,
   type DataServiceResult,
 } from "@/lib/dataService";
@@ -146,6 +156,8 @@ function BackgroundVerificationDisclosure({
     </div>
   );
 }
+
+const BOOKING_NOT_AVAILABLE_RE = /Booking is not available to this account\./;
 
 const CATEGORIES: CategoryInfo[] = [
   {
@@ -634,7 +646,12 @@ interface LocalBooking {
   hours: number;
   addOns: string[];
   totalAmount: number;
-  status: "Pending Pro Confirmation" | "Confirmed" | "Completed" | "Cancelled";
+  status:
+    | "Pending Pro Confirmation"
+    | "Confirmed"
+    | "Pending confirmation"
+    | "Completed"
+    | "Cancelled";
   createdAt: string;
   customerId?: string;
   customerName?: string;
@@ -673,6 +690,9 @@ interface LocalBooking {
   refundedAt?: string;
   proCompletedAt?: string;
   customerCompletedAt?: string;
+  completedAt?: string;
+  proofLockedAt?: string;
+  proofStorageErrors?: string[];
   paymentReceiptSentAt?: string;
 }
 
@@ -690,7 +710,6 @@ function normalizeChatMessages(messages: unknown): ChatMessage[] {
         },
       ];
     }
-
     if (!message || typeof message !== "object") return [];
     const item = message as Partial<ChatMessage>;
     return [
@@ -808,6 +827,23 @@ function mergeBookingLists(
                 booking.messages.length > 0
                   ? booking.messages
                   : current.messages,
+              // Preserve hydrated signed-URL proofs: prefer an incoming proof that carries
+              // a signed (http) URL, otherwise keep the existing non-empty proof so a
+              // later source's empty/stale inline serviceProof can't clobber it.
+              serviceProof: (() => {
+                const incoming = booking.serviceProof;
+                const existing = current.serviceProof;
+                const incomingHasSigned =
+                  Boolean(incoming?.before?.dataUrl?.startsWith("http") ||
+                    incoming?.after?.dataUrl?.startsWith("http"));
+                const existingHasSigned =
+                  Boolean(existing?.before?.dataUrl?.startsWith("http") ||
+                    existing?.after?.dataUrl?.startsWith("http"));
+                if (incomingHasSigned) return incoming;
+                if (existingHasSigned) return existing;
+                if (incoming && Object.keys(incoming).length > 0) return incoming;
+                return existing;
+              })(),
             }
           : booking,
       );
@@ -934,35 +970,38 @@ function readCustomerReviews(): CustomerReview[] {
 }
 
 function readNotifications(): LifeMarketNotification[] {
-  return readLocalArray("life-market-notifications").flatMap((value) => {
-    if (!value || typeof value !== "object") return [];
-    const notification = value as Record<string, unknown>;
-    if (
-      typeof notification.id !== "string" ||
-      typeof notification.type !== "string" ||
-      typeof notification.title !== "string" ||
-      typeof notification.body !== "string" ||
-      typeof notification.createdAt !== "string"
-    )
-      return [];
-    return [
-      {
-        id: notification.id,
-        type: notification.type,
-        title: notification.title,
-        body: notification.body,
-        metadata:
-          notification.metadata && typeof notification.metadata === "object"
-            ? (notification.metadata as Record<string, unknown>)
-            : {},
-        createdAt: notification.createdAt,
-        readAt:
-          typeof notification.readAt === "string"
-            ? notification.readAt
-            : undefined,
-      },
-    ];
-  });
+  removeProofNotificationsFromStorage("life-market-notifications");
+  return filterProofNotifications(
+    readLocalArray("life-market-notifications").flatMap((value) => {
+      if (!value || typeof value !== "object") return [];
+      const notification = value as Record<string, unknown>;
+      if (
+        typeof notification.id !== "string" ||
+        typeof notification.type !== "string" ||
+        typeof notification.title !== "string" ||
+        typeof notification.body !== "string" ||
+        typeof notification.createdAt !== "string"
+      )
+        return [];
+      return [
+        {
+          id: notification.id,
+          type: notification.type,
+          title: notification.title,
+          body: notification.body,
+          metadata:
+            notification.metadata && typeof notification.metadata === "object"
+              ? (notification.metadata as Record<string, unknown>)
+              : {},
+          createdAt: notification.createdAt,
+          readAt:
+            typeof notification.readAt === "string"
+              ? notification.readAt
+              : undefined,
+        },
+      ];
+    }),
+  );
 }
 
 const TIME_SLOTS = [
@@ -1294,18 +1333,27 @@ function ChecklistPanel({
   title,
   items,
   onToggle,
+  optional = false,
 }: {
   title: string;
   items: ChecklistItem[];
   onToggle: (itemId: string) => void;
+  optional?: boolean;
 }) {
   const { t, known } = useLanguage();
   const progress = checklistProgress(items);
   return (
-    <div className="rounded-xl border border-slate-200 p-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-bold text-slate-800">{known(title)}</p>
-        <span className="text-[11px] font-bold text-emerald-700">
+    <div className="rounded-xl border border-slate-200 min-w-0 overflow-hidden p-3">
+      <div className="flex-wrap items-baseline justify-between gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
+          <p className="text-xs font-bold text-slate-800">{known(title)}</p>
+          {optional && (
+            <span className="shrink-0 text-[10px] font-bold text-slate-500">
+              {t("Optional")}
+            </span>
+          )}
+        </div>
+        <span className="shrink-0 text-[11px] font-bold text-emerald-700">
           {t("{completed}/{total} completed · {percent}%", {
             completed: progress.completed,
             total: progress.total,
@@ -1728,8 +1776,10 @@ export default function HomePage() {
     "local",
   );
   const accountUserIdRef = useRef<string | null>(null);
+  const accountUserEmailRef = useRef<string | undefined>(undefined);
   const accountProIdsRef = useRef<string[]>([]);
   const conflictNoticeCodeRef = useRef<string | null>(null);
+  const proDashboardSignatureRef = useRef<string | null>(null);
   const verifiedResolvedCodesRef = useRef(new Set<string>());
   const [addressLabel, setAddressLabel] = useState("");
   const [addressStreet, setAddressStreet] = useState("");
@@ -1784,6 +1834,33 @@ export default function HomePage() {
   const checkoutInFlightRef = useRef(false);
   const pendingCheckoutRef = useRef<LocalBooking | null>(null);
   const completionInFlightRef = useRef(false);
+  const [providerPayouts, setProviderPayouts] = useState<Array<{
+    id: string;
+    booking_id: string;
+    provider_id: string;
+    customer_id: string;
+    gross_amount_cents: number;
+    platform_fee_cents: number;
+    net_amount_cents: number;
+    currency: string;
+    status: string;
+    available_at: string | null;
+    stripe_transfer_id: string | null;
+    stripe_payout_id: string | null;
+    created_at: string;
+    updated_at: string;
+  }>>([]);
+  const [providerPayoutsLoading, setProviderPayoutsLoading] = useState(false);
+  const [proProviderBookings, setProProviderBookings] = useState<BookingData[]>([]);
+  const [providerConnect, setProviderConnect] = useState<{
+  connected: boolean;
+  status: 'not_connected' | 'pending' | 'connected';
+}>({ connected: false, status: 'not_connected' });
+  const [stripeOnboardingLoading, setStripeOnboardingLoading] = useState(false);
+  const [expandedJobCodes, setExpandedJobCodes] = useState<Set<string>>(
+    () => new Set<string>(),
+  );
+  const [jobsExpandedAll, setJobsExpandedAll] = useState(false);
   const [bookingReview, setBookingReview] = useState<{
     booking: LocalBooking;
     holdExpiresAt: string;
@@ -1804,6 +1881,69 @@ export default function HomePage() {
   const [bookings, setBookings] = useState<LocalBooking[]>([]);
   const [bookingsLoaded, setBookingsLoaded] = useState(false);
   const bookingsRef = useRef<LocalBooking[]>([]);
+  // Checklist toggles are optimistic and persisted through a per-booking debounce
+  // so rapid clicks coalesce and background sync cannot revert them before the
+  // Supabase write completes.
+  const checklistDirtyRef = useRef(new Set<string>());
+  const checklistSaveTimersRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    const timers = checklistSaveTimersRef.current;
+    const dirty = checklistDirtyRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+      dirty.clear();
+    };
+  }, []);
+
+  // Background sync/reconcile must never overwrite a checklist the user has
+  // edited but not yet confirmed as persisted. Re-applies the in-memory (local)
+  // checklist for dirty bookings after any merge.
+  function reapplyLocalChecklists(merged: LocalBooking[]): LocalBooking[] {
+    if (checklistDirtyRef.current.size === 0) return merged;
+    const localById = new Map(
+      bookingsRef.current.map((booking) => [booking.code, booking]),
+    );
+    return merged.map((booking) => {
+      const local = localById.get(booking.code);
+      if (!local) return booking;
+      return {
+        ...booking,
+        preChecklist: local.preChecklist,
+        postChecklist: local.postChecklist,
+        // Preserve hydrated signed-URL proofs; only fall back to the local
+        // inline proof when the merged booking has no proof at all.
+        serviceProof: (() => {
+          const hasSigned =
+            Boolean(booking.serviceProof?.before?.dataUrl?.startsWith("http") ||
+              booking.serviceProof?.after?.dataUrl?.startsWith("http"));
+          if (hasSigned) return booking.serviceProof;
+          if (local.serviceProof && Object.keys(local.serviceProof).length > 0) {
+            return local.serviceProof;
+          }
+          return booking.serviceProof;
+        })(),
+      };
+    });
+  }
+
+  async function persistChecklistSave(code: string) {
+    const booking = bookingsRef.current.find((item) => item.code === code);
+    if (!booking) return;
+    const result = await saveBooking(booking as unknown as BookingData);
+    if (result.ok) {
+      checklistDirtyRef.current.delete(code);
+      return;
+    }
+    // Keep the optimistic local state and surface the failure instead of
+    // silently reverting; the booking stays dirty so later syncs preserve it.
+    console.error(`Could not persist checklist for ${code}:`, result.error);
+    setStatusMsg(
+      `Could not save checklist changes for ${booking.code}. Your changes are kept on this device and will retry on the next sync.`,
+    );
+  }
   useEffect(() => {
     return scheduleCheckoutConfig(
       async (response, signal) => {
@@ -1977,11 +2117,13 @@ export default function HomePage() {
     if (mode !== "supabase") return records;
     const userId = accountUserIdRef.current;
     const proIds = accountProIdsRef.current;
-    return records.filter(
-      (booking) =>
-        isCustomerBooking(booking, userId, proIds) ||
-        proIds.includes(booking.providerId),
-    );
+    const email = (accountUserEmailRef.current ?? "").toLowerCase();
+    return records.filter((booking) => {
+      const customerId = booking.customerId;
+      if (customerId === userId || (email && customerId === email)) return true;
+      if (!customerId) return !proIds.includes(booking.providerId);
+      return proIds.includes(booking.providerId);
+    });
   }
 
   function recordNotification(
@@ -2237,9 +2379,13 @@ export default function HomePage() {
     if (!supabase) return;
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       const userId = session?.user.id ?? null;
+      accountUserEmailRef.current = session?.user.email ?? undefined;
       setAccountAuthReady(true);
       if (accountUserIdRef.current === userId) return;
       accountUserIdRef.current = userId;
+      if (userId) {
+        scopeLocalBookingsToUser(userId, accountUserEmailRef.current);
+      }
       verifiedResolvedCodesRef.current.clear();
       accountProIdsRef.current = [];
       setAccountUserId(userId);
@@ -2359,7 +2505,7 @@ export default function HomePage() {
       const syncError = [localSyncResult.error, reviewsResult.error].filter(
         Boolean,
       )[0];
-      if (syncError) {
+      if (syncError && !BOOKING_NOT_AVAILABLE_RE.test(syncError)) {
         const notice = `Some account data could not sync. Saved data remains available on this device. ${syncError}`;
         const unresolved = clearResolvedBookingConflicts(notice, [
           ...verifiedResolvedCodesRef.current,
@@ -2398,9 +2544,14 @@ export default function HomePage() {
       if (notificationsResult.ok) {
         setNotifications((current) => {
           const byId = new Map(
-            (notificationsResult.data ?? []).map((item) => [item.id, item]),
+            filterProofNotifications(
+              notificationsResult.data ?? [],
+            ).map((item) => [item.id, item]),
           );
-          for (const item of current) byId.set(item.id, item);
+          for (const item of current) {
+            if (isProofNotification(item)) continue;
+            byId.set(item.id, item);
+          }
           return [...byId.values()]
             .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
             .slice(0, 100);
@@ -2738,6 +2889,140 @@ export default function HomePage() {
   }, [accountAuthReady, accountUserId]);
 
   useEffect(() => {
+    if (!isSupabaseConfigured || !accountPro) return;
+    let active = true;
+    (async () => {
+      setProviderPayoutsLoading(true);
+      try {
+        const supabase = getSupabaseClient();
+        if (!supabase) throw new Error('Supabase client unavailable');
+        const { data, error } = await supabase
+          .from('provider_payouts')
+          .select('id, booking_id, provider_id, customer_id, gross_amount_cents, platform_fee_cents, net_amount_cents, currency, status, available_at, stripe_transfer_id, stripe_payout_id, created_at, updated_at')
+          .eq('provider_id', accountPro.id)
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        if (active) setProviderPayouts(data ?? []);
+      } catch (error) {
+        console.error('Could not load provider payouts:', error);
+      } finally {
+        if (active) setProviderPayoutsLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [accountPro]);
+
+  // Load the pro's Stripe Connect status for the PAYOUT ACCOUNT card.
+  useEffect(() => {
+    if (!isSupabaseConfigured || !accountPro) return;
+    let active = true;
+    (async () => {
+      try {
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { data, error } = await supabase
+          .from('pros')
+          .select('stripe_account_id, charges_enabled, payouts_enabled, details_submitted, connect_status')
+          .eq('id', accountPro.id)
+          .maybeSingle();
+        if (error || !data) {
+          if (active) setProviderConnect({ connected: false, status: 'not_connected' });
+          return;
+        }
+        if (!active) return;
+        const connected = Boolean(
+          data.payouts_enabled || data.charges_enabled || data.details_submitted,
+        );
+        setProviderConnect({
+          connected,
+          status: (data.connect_status as 'not_connected' | 'pending' | 'connected') ?? 'pending',
+        });
+      } catch {
+        if (active) setProviderConnect({ connected: false, status: 'not_connected' });
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [accountPro]);
+
+  // Ensure the pro's assigned jobs are present in `bookings` even if the general
+  // load didn't include them (e.g. provider_id stored under the pro id but the
+  // session-scoped pro lookup was empty). Direct fallback query by provider_id.
+  // Re-runs when bookings finish loading so the provider rows merge last and
+  // aren't overwritten by a later customer-only refresh.
+  useEffect(() => {
+    if (!isSupabaseConfigured || !accountPro) return;
+    if (!bookingsLoaded) return;
+    let active = true;
+    (async () => {
+      try {
+        // Fetch the pro's assigned bookings server-side (service role, bypasses
+        // the client RLS subquery on public.pros) so the dashboard always shows
+        // every job assigned to this pro, even if the client RLS/lookup hides them.
+        const token = (await getSupabaseClient()?.auth.getSession())?.data.session?.access_token;
+        const response = await fetch("/api/pro/bookings", {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (response.ok) {
+          const payload = await response.json().catch(() => ({}));
+          const rows = (payload?.bookings ?? []) as unknown as Record<string, unknown>[];
+          if (typeof console !== "undefined") {
+            console.debug("[pro-provider-fallback]", {
+              accountProId: accountPro.id,
+              providerBookingCount: rows.length,
+            });
+          }
+          if (rows.length === 0) return;
+          const providerLocal = rows.map((row, index) => toLocalRow(row, index));
+          setProProviderBookings(providerLocal);
+          const merged = mergeBookingLists(
+            bookingsRef.current,
+            providerLocal as unknown as LocalBooking[],
+            readLocalBookings() as LocalBooking[],
+          );
+          if (!active) return;
+          commitBookings(reapplyLocalChecklists(merged), false);
+          return;
+        }
+        // Fallback to a direct authenticated query if the server route is unavailable.
+        const supabase = getSupabaseClient();
+        if (!supabase) return;
+        const { data: providerBookings, error: providerError } = await supabase
+          .from('bookings')
+          .select('*')
+          .eq('provider_id', accountPro.id)
+          .order('created_at', { ascending: false });
+        if (providerError) throw providerError;
+        const providerRows = (providerBookings ?? []) as unknown as Record<string, unknown>[];
+        if (typeof console !== "undefined") {
+          console.debug("[pro-provider-fallback]", {
+            accountProId: accountPro.id,
+            providerBookingCount: providerRows.length,
+          });
+        }
+        if (providerRows.length === 0) return;
+        const providerLocal = providerRows.map((row, index) => toLocalRow(row, index));
+        setProProviderBookings(providerLocal);
+        const merged = mergeBookingLists(
+          bookingsRef.current,
+          providerLocal as unknown as LocalBooking[],
+          readLocalBookings() as LocalBooking[],
+        );
+        if (!active) return;
+        commitBookings(reapplyLocalChecklists(merged), false);
+      } catch (error) {
+        if (typeof console !== "undefined") {
+          console.error("[pro-provider-fallback] failed:", error);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [accountPro, bookingsLoaded]);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
@@ -2784,7 +3069,7 @@ export default function HomePage() {
             remote.data ?? [],
           );
           setBookingsMode(remote.mode);
-          const hydrated = merged;
+          const hydrated = reapplyLocalChecklists(merged);
           restoreReviewsFromBookings(hydrated);
           commitBookings(hydrated, false);
           window.dispatchEvent(
@@ -2826,6 +3111,18 @@ export default function HomePage() {
       setIsProMode(true);
       setIsBookingsOpen(false);
       setNotificationNavigation(null);
+      // Ensure the pro's assigned jobs are loaded into `bookings` (includes
+      // provider bookings) before rendering the dashboard.
+      void loadBookings().then((result) => {
+        if (result.ok && result.mode === "supabase") {
+          const merged = mergeBookingLists(
+            result.data ?? [],
+            localBookingsForMode(result.mode, readLocalBookings() as LocalBooking[]),
+            localBookingsForMode(result.mode, bookingsRef.current),
+          );
+          commitBookings(reapplyLocalChecklists(merged), false);
+        }
+      });
     }
     function showCustomerSection(event: Event) {
       const detail =
@@ -2872,11 +3169,13 @@ export default function HomePage() {
           ...(detail.reconciledBookings ?? []).map((booking) => booking.code),
         ]);
         commitBookings(
-          mergeBookingLists(
-            bookingsRef.current.filter(
-              (booking) => !replaced.has(booking.code),
+          reapplyLocalChecklists(
+            mergeBookingLists(
+              bookingsRef.current.filter(
+                (booking) => !replaced.has(booking.code),
+              ),
+              detail.reconciledBookings ?? [],
             ),
-            detail.reconciledBookings ?? [],
           ),
           false,
         );
@@ -2896,9 +3195,10 @@ export default function HomePage() {
             ),
             result.data ?? [],
           );
+          const guarded = reapplyLocalChecklists(merged);
           setBookingsMode(result.mode);
-          restoreReviewsFromBookings(merged);
-          commitBookings(merged, false);
+          restoreReviewsFromBookings(guarded);
+          commitBookings(guarded, false);
           setBookingsLoaded(true);
           if (!result.ok) {
             setStatusMsg(
@@ -3543,10 +3843,16 @@ export default function HomePage() {
     }
     completionInFlightRef.current = true;
     try {
+      const token = (await getSupabaseClient()?.auth.getSession())?.data.session?.access_token;
+      if (!token) {
+        setStatusMsg("Sign in required to confirm job completion.");
+        return;
+      }
       const response = await fetch(`/api/bookings/complete`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ bookingId: booking.id || "", role: "pro" }),
       });
@@ -3561,7 +3867,13 @@ export default function HomePage() {
           ? {
               ...item,
               proCompletedAt: data.pro_completed_at ?? item.proCompletedAt,
-              status: item.proCompletedAt ? "Completed" : item.status,
+              customerCompletedAt: data.customer_completed_at ?? item.customerCompletedAt,
+              status:
+                data.status === 'completed'
+                  ? "Completed"
+                  : data.status === 'pending_confirmation'
+                    ? "Pending confirmation"
+                    : item.status,
             }
           : item,
       );
@@ -3584,8 +3896,8 @@ export default function HomePage() {
 
   async function confirmCustomerCompletion(
     code: string,
-    rating: number,
-    comment: string,
+    rating?: number,
+    comment?: string,
   ) {
     if (completionInFlightRef.current) return;
     const booking = bookings.find((item) => item.code === code);
@@ -3599,14 +3911,22 @@ export default function HomePage() {
     }
     completionInFlightRef.current = true;
     try {
+      const token = (await getSupabaseClient()?.auth.getSession())?.data.session?.access_token;
+      if (!token) {
+        setStatusMsg("Sign in required to confirm job completion.");
+        return;
+      }
       const response = await fetch(`/api/bookings/complete`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           bookingId: booking.id || "",
           role: "customer",
           rating,
-          comment,
+          comment: comment ?? "",
         }),
       });
       if (!response.ok) {
@@ -3618,6 +3938,8 @@ export default function HomePage() {
         customer_completed_at?: string;
         customer_rating?: number;
         customer_review?: string;
+        status?: string;
+        bothConfirmed?: boolean;
       };
       const next: LocalBooking[] = bookings.map((item) =>
         item.code === code
@@ -3626,32 +3948,77 @@ export default function HomePage() {
               customerCompletedAt: data.customer_completed_at ?? item.customerCompletedAt,
               customerRating: data.customer_rating ?? item.customerRating,
               customerReview: data.customer_review ?? item.customerReview,
-              status: "Completed" as LocalBooking["status"],
+              status:
+                data.status === 'completed'
+                  ? "Completed"
+                  : data.status === 'pending_confirmation'
+                    ? "Pending confirmation"
+                    : item.status,
             } as LocalBooking)
           : item,
       );
       persistBookings(next);
-      setReviewDrafts((current) => {
-        const nextDrafts = { ...current };
-        delete nextDrafts[code];
-        return nextDrafts;
-      });
+      const completed = next.find((item) => item.code === code && item.status === "Completed");
+      if (completed?.id && completed.serviceProof) {
+        // Move the completion proof into private storage and mark it immutable.
+        void (async () => {
+          const uploadResult = await persistProofToStorage(completed.id, completed.serviceProof ?? {});
+          if (!uploadResult.ok && typeof console !== 'undefined') {
+            console.warn('[proof] storage upload failed for', completed.code, uploadResult.error);
+          }
+          const result = await fetchBookingProofSignedUrls(completed.id);
+          if (accountUserIdRef.current == null) return;
+          setBookings((current) =>
+            current.map((item) => {
+              if (item.code !== code) return item;
+              const merged: ServiceProof = { ...(item.serviceProof ?? {}) };
+              const errors: string[] = [];
+              for (const phase of [result.before, result.after]) {
+                if (phase.error) {
+                  errors.push(`${phase.kind}: ${phase.error} (storage_path=${phase.storagePath || 'n/a'})`);
+                  if (typeof console !== 'undefined') {
+                    console.warn('[proof] completion sign failed', completed.code, phase.kind, phase.error, 'storage_path=', phase.storagePath);
+                  }
+                }
+                if (phase.url) merged[phase.kind] = { dataUrl: phase.url, caption: merged[phase.kind]?.caption ?? '', updatedAt: new Date().toISOString() };
+              }
+              return {
+                ...item,
+                serviceProof: merged,
+                proofLockedAt: new Date().toISOString(),
+                proofStorageErrors: errors,
+              };
+            }),
+          );
+        })();
+      }
+      if (rating != null && comment && comment.trim()) {
+        setReviewDrafts((current) => {
+          const nextDrafts = { ...current };
+          delete nextDrafts[code];
+          return nextDrafts;
+        });
+      }
       const updated = next.find((item) => item.code === code);
       if (updated) {
         recordNotification(
           "service",
           t("Job completion confirmed"),
-          t("You confirmed job completion"),
+          data.bothConfirmed
+            ? t("Both parties confirmed job completion")
+            : t("You confirmed job completion"),
           { bookingId: updated.id, bookingCode: updated.code },
         );
-        recordNotification(
-          "review",
-          t("Review submitted"),
-          t("Your review for {name} was saved.", {
-            name: updated.providerName,
-          }),
-          { bookingId: updated.id, bookingCode: updated.code },
-        );
+        if (rating != null && comment && comment.trim()) {
+          recordNotification(
+            "review",
+            t("Review submitted"),
+            t("Your review for {name} was saved.", {
+              name: updated.providerName,
+            }),
+            { bookingId: updated.id, bookingCode: updated.code },
+          );
+        }
       }
     } catch {
       setStatusMsg("Could not confirm job completion.");
@@ -3797,21 +4164,138 @@ export default function HomePage() {
     }
   }
 
-  function updateBookingProof(code: string, serviceProof: ServiceProof) {
+  function dataUrlToBlob(dataUrl: string): Promise<Blob | null> {
+    const match = /^data:([^;]+);base64,([\s\S]+)$/.exec(dataUrl);
+    if (!match) return Promise.resolve(null);
+    const mime = match[1];
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return Promise.resolve(new Blob([bytes], { type: mime }));
+  }
+
+  async function persistProofToStorage(
+    bookingId: string,
+    serviceProof: ServiceProof,
+  ): Promise<{ ok: boolean; error?: string }> {
+    const uploadedBy = accountUserIdRef.current;
+    if (!uploadedBy) return { ok: false, error: 'Not signed in.' };
+    let firstError: string | undefined;
+    for (const kind of ['before', 'after'] as const) {
+      const photo = serviceProof[kind];
+      if (!photo?.dataUrl) continue;
+      const blob = await dataUrlToBlob(photo.dataUrl);
+      if (!blob) continue;
+      const file = new File([blob], `${kind}.${blob.type.split('/')[1] ?? 'jpg'}`, {
+        type: blob.type || 'image/jpeg',
+      });
+      const result = await uploadBookingProof(bookingId, kind, file, uploadedBy);
+      if (!result.ok && !firstError) firstError = result.error;
+    }
+    return firstError ? { ok: false, error: firstError } : { ok: true };
+  }
+
+  async function uploadProofsToStorage(
+    bookingId: string,
+    serviceProof: ServiceProof,
+  ): Promise<{ proof: ServiceProof; errors: string[] }> {
+    const uploadedBy = accountUserIdRef.current;
+    if (!uploadedBy) return { proof: {}, errors: ['Not signed in.'] };
+    const proof: ServiceProof = {};
+    const errors: string[] = [];
+    for (const kind of ['before', 'after'] as const) {
+      const photo = serviceProof[kind];
+      if (!photo?.dataUrl) continue;
+      const blob = await dataUrlToBlob(photo.dataUrl);
+      if (!blob) {
+        errors.push(`${kind}: could not decode image`);
+        continue;
+      }
+      const file = new File([blob], `${kind}.${blob.type.split('/')[1] ?? 'jpg'}`, {
+        type: blob.type || 'image/jpeg',
+      });
+      const uploaded = await uploadBookingProof(bookingId, kind, file, uploadedBy);
+      if (!uploaded.ok) {
+        errors.push(`${kind}: ${uploaded.error}`);
+        continue;
+      }
+      const signInput = normalizeStoragePath(uploaded.storagePath);
+      // Build a signed URL immediately so the card updates without a reload.
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const { data, error } = await supabase.storage
+          .from('booking-proofs')
+          .createSignedUrl(signInput, 60 * 60);
+        if (typeof console !== 'undefined') {
+          console.debug('[proof] sign', {
+            kind,
+            uploadedStoragePath: uploaded.storagePath,
+            signInput,
+            hasSignedUrl: Boolean(data?.signedUrl),
+            signError: error?.message ?? null,
+          });
+        }
+        if (data?.signedUrl) {
+          proof[kind] = { dataUrl: data.signedUrl, caption: photo.caption, updatedAt: new Date().toISOString() };
+          continue;
+        }
+      }
+      errors.push(`${kind}: could not sign new upload (path=${signInput})`);
+    }
+    return { proof, errors };
+  }
+
+  async function updateBookingProof(code: string, serviceProof: ServiceProof): Promise<{ ok: boolean; error?: string }> {
+    const booking = bookings.find((item) => item.code === code);
+    const isLocked = Boolean(booking && (booking as LocalBooking & { proofLockedAt?: string }).proofLockedAt);
+    const canUpload = Boolean(
+      booking?.id &&
+      /^[0-9a-f-]{36}$/i.test(booking.id) &&
+      accountUserIdRef.current &&
+      isSupabaseConfigured,
+    );
+    if (canUpload && booking?.id) {
+      // Always move to private storage + booking_proofs; refresh signed URLs immediately.
+      const { proof, errors } = await uploadProofsToStorage(booking.id, serviceProof);
+      if (typeof console !== 'undefined') {
+        console.debug('[proof] storage branch', {
+          code,
+          bookingId: booking.id,
+          uploaded: Boolean(proof.before || proof.after),
+          errors,
+        });
+      }
+      if (errors.length > 0 && typeof console !== 'undefined') {
+        console.warn('[proof] storage upload warnings for', code, errors);
+      }
+      const hasStored = Boolean(proof.before || proof.after);
+      const nextProof: ServiceProof = hasStored ? proof : serviceProof;
+      persistBookings(
+        bookings.map((item) =>
+          item.code === code ? { ...item, serviceProof: nextProof, proofStorageErrors: errors } : item,
+        ),
+      );
+      if (!isLocked && hasStored) {
+        // Keep the booking's inline checklist_state in sync with the storage-backed proof.
+        const changed = bookings.find((item) => item.code === code);
+        if (changed) {
+          const synced = { ...changed, serviceProof: nextProof } as unknown as BookingData;
+          void saveBooking(synced, false);
+        }
+      }
+      return { ok: true, error: errors.length ? errors.join('; ') : undefined };
+    }
+    // Offline / local / no-id: keep the existing inline behavior.
     persistBookings(
       bookings.map((booking) =>
         booking.code === code ? { ...booking, serviceProof } : booking,
       ),
     );
-    recordNotification(
-      "service-proof",
-      "Before/After Proof Uploaded",
-      `New service proof was added to booking ${code}.`,
-      {
-        bookingId: bookings.find((booking) => booking.code === code)?.id,
-        bookingCode: code,
-      },
-    );
+    const changed = bookings.find((booking) => booking.code === code);
+    if (!changed) return { ok: true };
+    const result = await saveBooking(changed as unknown as BookingData);
+    if (!result.ok) return { ok: false, error: result.error };
+    return { ok: true };
   }
 
   function addPortfolioItem(provider: Provider) {
@@ -3870,20 +4354,30 @@ export default function HomePage() {
     phase: "preChecklist" | "postChecklist",
     itemId: string,
   ) {
-    persistBookings(
-      bookings.map((booking) =>
-        booking.code === code
-          ? {
-              ...booking,
-              [phase]: booking[phase].map((item) =>
-                item.id === itemId
-                  ? { ...item, completed: !item.completed }
-                  : item,
-              ),
-            }
-          : booking,
-      ),
+    const next = bookings.map((booking) =>
+      booking.code === code
+        ? {
+            ...booking,
+            [phase]: booking[phase].map((item) =>
+              item.id === itemId
+                ? { ...item, completed: !item.completed }
+                : item,
+            ),
+          }
+        : booking,
     );
+    // Optimistic commit to in-memory + localStorage + React state without
+    // firing the full fire-and-forget save, so a background sync cannot clobber
+    // the toggle before persistence completes.
+    commitBookings(normalizeBookingIdentities(next), false);
+    checklistDirtyRef.current.add(code);
+    const existing = checklistSaveTimersRef.current.get(code);
+    if (existing) window.clearTimeout(existing);
+    const timer = window.setTimeout(() => {
+      checklistSaveTimersRef.current.delete(code);
+      void persistChecklistSave(code);
+    }, 400);
+    checklistSaveTimersRef.current.set(code, timer);
   }
 
   function openStorefront(pro: Provider) {
@@ -4399,9 +4893,11 @@ export default function HomePage() {
         )
       : bookings
   ).filter((booking) => !isLegacyDemoBooking(booking));
-  const myNotifications = visibleBookingNotifications(
-    notifications,
-    myBookings,
+  const myNotifications = filterProofNotifications(
+    visibleBookingNotifications(
+      notifications,
+      myBookings,
+    ),
   );
   const notificationBooking = notificationNavigation
     ? findNotificationBooking(notificationNavigation.metadata, myBookings)
@@ -4559,11 +5055,6 @@ export default function HomePage() {
         "A message was added to booking {code}.",
         "code",
       ],
-      [
-        /^New service proof was added to booking (.+)\.$/,
-        "New service proof was added to booking {code}.",
-        "code",
-      ],
     ] as const;
     for (const [pattern, key, parameter] of templates) {
       const match = notification.body.match(pattern);
@@ -4629,12 +5120,68 @@ export default function HomePage() {
                 (provider) => provider.id === "sample-cleaning-1",
               ) ??
               SAMPLE_PROVIDERS[0];
-            const dashboardBookings = bookings.filter((booking) =>
+            // Merge the general bookings state with any provider bookings loaded
+            // directly by the fallback effect, so the dashboard always shows the
+            // pro's jobs even if the general load was stale/customer-only.
+            const mergedBookings = mergeBookingLists(
+              bookings,
+              proProviderBookings as unknown as LocalBooking[],
+              [],
+            );
+            const dashboardBookings = mergedBookings.filter((booking) =>
               bookingsMode === "supabase"
                 ? Boolean(accountPro && booking.providerId === accountPro.id)
                 : showAllMarketplaceBookings ||
                   booking.providerId === dashboardProvider.id,
             );
+            // "Incoming & Active Jobs" = not yet completed/cancelled.
+            const activeBookings = dashboardBookings.filter(
+              (booking) =>
+                booking.status !== "Completed" && booking.status !== "Cancelled",
+            );
+            // Completed/cancelled jobs remain accounted for in their own list.
+            const historyBookings = dashboardBookings.filter(
+              (booking) =>
+                booking.status === "Completed" || booking.status === "Cancelled",
+            );
+            // Single ordered list: active/confirmed first, then completed/cancelled
+            // rendered inline right below them (not in a separate bottom section).
+            const jobList = [...activeBookings, ...historyBookings];
+            const dashboardSignature = `${accountPro?.id ?? "none"}|${bookingsMode}|${bookings.length}|${proProviderBookings.length}|${dashboardBookings.length}`;
+            if (typeof console !== "undefined" && dashboardSignature !== proDashboardSignatureRef.current) {
+              proDashboardSignatureRef.current = dashboardSignature;
+              console.debug("[pro-dashboard]", {
+                accountProId: accountPro?.id ?? null,
+                bookingsMode,
+                totalBookings: bookings.length,
+                providerBookingsLoaded: proProviderBookings.length,
+                providerIdsInBookings: Array.from(
+                  new Set(bookings.map((b) => b.providerId)),
+                ),
+                dashboardBookingsCount: dashboardBookings.length,
+              });
+            }
+            const jobCodeKey = (booking: LocalBooking): string =>
+              booking.id || booking.code || "";
+            const isJobExpanded = (booking: LocalBooking): boolean =>
+              jobsExpandedAll || expandedJobCodes.has(jobCodeKey(booking));
+            const toggleJobExpansion = (booking: LocalBooking): void => {
+              const key = jobCodeKey(booking);
+              setExpandedJobCodes((current) => {
+                const next = new Set(current);
+                if (next.has(key)) next.delete(key);
+                else next.add(key);
+                return next;
+              });
+            };
+            const setAllJobsExpanded = (expanded: boolean): void => {
+              setJobsExpandedAll(expanded);
+              setExpandedJobCodes(
+                expanded
+                  ? new Set([...activeBookings, ...historyBookings].map(jobCodeKey))
+                  : new Set(),
+              );
+            };
             const loyalty = loyaltyFor(dashboardProvider);
             const badgeResult = badgeForProvider(
               dashboardProvider,
@@ -4642,11 +5189,6 @@ export default function HomePage() {
               customerReviews,
             );
             const completedCount = badgeResult.completedBookings;
-            const activeBookings = dashboardBookings.filter(
-              (booking) =>
-                booking.status !== "Completed" &&
-                booking.status !== "Cancelled",
-            );
             const nextTierJobs =
               loyalty.tier === "Gold Pro"
                 ? 150
@@ -4776,6 +5318,277 @@ export default function HomePage() {
                   </div>
                 </section>
 
+                <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-lg font-extrabold text-slate-900">
+                        {t("Provider Earnings & Payouts")}
+                      </h2>
+                      <p className="text-xs text-slate-500">
+                        {t("Payouts are released to your bank account after a 48-hour clearance window.")}
+                      </p>
+                    </div>
+                    {providerPayoutsLoading && (
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-slate-200 bg-slate-50 text-[10px] font-bold text-slate-500 animate-pulse">
+                        Loading payouts…
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-4">
+                    <div className="rounded-xl border border-amber-100 bg-amber-50 p-4">
+                      <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                        {t("Pending Settlement")}
+                      </p>
+                      <p className="mt-1 text-xl font-extrabold text-amber-900">
+                        {fmtMoney(
+                          providerPayouts
+                            .filter((p) => p.status === 'pending_clearance')
+                            .reduce((sum, p) => sum + (p.net_amount_cents ?? 0), 0)
+                          / 100,
+                        )}
+                      </p>
+                      <p className="mt-1 text-xs text-amber-600">
+                        {t("{count} payout(s) clearing", {
+                          count: providerPayouts.filter(
+                            (p) => p.status === 'pending_clearance',
+                          ).length,
+                        })}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                      <p className="text-xs font-bold uppercase tracking-wide text-emerald-800">
+                        {t("Available")}
+                      </p>
+                      <p className="mt-1 text-xl font-extrabold text-emerald-900">
+                        {fmtMoney(
+                          providerPayouts
+                            .filter((p) => p.status === 'available')
+                            .reduce((sum, p) => sum + (p.net_amount_cents ?? 0), 0)
+                          / 100,
+                        )}
+                      </p>
+                      <p className="mt-1 text-xs text-emerald-600">
+                        {t("{count} payout(s) ready to pay out", {
+                          count: providerPayouts.filter(
+                            (p) => p.status === 'available',
+                          ).length,
+                        })}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                        {t("Paid Out")}
+                      </p>
+                      <p className="mt-1 text-xl font-extrabold text-slate-900">
+                        {fmtMoney(
+                          providerPayouts
+                            .filter((p) => p.status === 'paid_out')
+                            .reduce((sum, p) => sum + (p.net_amount_cents ?? 0), 0)
+                          / 100,
+                        )}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {t("{count} payout(s) paid", {
+                          count: providerPayouts.filter(
+                            (p) => p.status === 'paid_out',
+                          ).length,
+                        })}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4">
+                      <p className="text-xs font-bold uppercase tracking-wide text-indigo-800">
+                        {t("Payout Account")}
+                      </p>
+                      <p className="mt-1 text-sm font-bold text-slate-900">
+                        {providerConnect.status === "connected"
+                          ? t("Connected & verified")
+                          : providerConnect.status === "pending"
+                            ? t("Pending verification")
+                            : t("Not connected yet")}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {providerConnect.status === "connected"
+                          ? t("Payouts transfer to your Stripe Connect account.")
+                          : providerConnect.status === "pending"
+                            ? t("Finish Stripe verification to enable payouts.")
+                            : t("Add a Stripe Connect account to receive automatic payouts.")}
+                      </p>
+                      {providerConnect.status !== "connected" && (
+                        <button
+                          type="button"
+onClick={async () => {
+                            setStripeOnboardingLoading(true);
+                            try {
+                              const token = (await getSupabaseClient()?.auth.getSession())?.data.session?.access_token;
+                              if (!token) {
+                                setStatusMsg("Sign in required to connect Stripe.");
+                                return;
+                              }
+                              const response = await fetch("/api/stripe/connect/onboard", {
+                                method: "POST",
+                                headers: { Authorization: `Bearer ${token}` },
+                              });
+                              if (response.status === 401) {
+                                setStatusMsg("Sign in required to connect Stripe.");
+                                return;
+                              }
+                              if (!response.ok) {
+                                const data = await response.json().catch(() => ({}));
+                                // Non-blocking: surface feedback in the UI and use a
+                                // warning (not error) so the Turbopack dev overlay
+                                // does not interrupt onboarding tests.
+                                console.warn("[stripe/onboard] client error", {
+                                  status: response.status,
+                                  error: data?.error,
+                                  code: data?.code,
+                                  detail: data?.detail,
+                                });
+                                setStatusMsg(
+                                  `${
+                                    data?.error ?? "Could not start Stripe onboarding."
+                                  }${
+                                    data?.code ? ` [${data.code}]` : ""
+                                  }${
+                                    data?.detail ? ` — ${data.detail}` : ""
+                                  }`,
+                                );
+                                return;
+                              }
+                              const data = await response.json().catch(() => ({}));
+                              if (data?.url) {
+                                window.location.assign(data.url);
+                                return;
+                              }
+                              if (data?.connected) {
+                                setProviderConnect({ connected: true, status: 'connected' });
+                                setStatusMsg("Stripe account is already connected.");
+                                return;
+                              }
+                              setStatusMsg("Stripe onboarding could not start.");
+                            } catch {
+                              setStatusMsg("Could not start Stripe onboarding.");
+                            } finally {
+                              setStripeOnboardingLoading(false);
+                            }
+                          }}
+                          disabled={stripeOnboardingLoading}
+                          className="mt-3 inline-flex items-center justify-center rounded-lg bg-indigo-700 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {stripeOnboardingLoading ? "Connecting..." : t("Add a Stripe Account")}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-6">
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-600 mb-3">
+                      {t("Payout History")}
+                    </p>
+                    {providerPayouts.length === 0 ? (
+                      <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
+                        {t("No payouts yet. Payouts are created automatically once both you and the customer confirm job completion.")}
+                      </p>
+                    ) : (
+                      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-b border-slate-200 bg-slate-50">
+                              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase">
+                                {t("Booking")}
+                              </th>
+                              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase">
+                                {t("Gross")}
+                              </th>
+                              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase">
+                                {t("Platform Fee")}
+                              </th>
+                              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase">
+                                {t("Net")}
+                              </th>
+                              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase">
+                                {t("Status")}
+                              </th>
+                              <th className="px-4 py-3 text-xs font-bold text-slate-500 uppercase">
+                                {t("Available")}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {providerPayouts.map((payout) => {
+                              const statusLabel =
+                                payout.status === 'settled' || payout.status === 'paid_out'
+                                  ? t("Paid")
+                                  : payout.status === 'available'
+                                    ? t("Available")
+                                    : payout.status === 'pending_clearance'
+                                      ? t("Pending Clearance")
+                                      : payout.status === 'on_hold'
+                                        ? t("On Hold")
+                                        : payout.status === 'refunded'
+                                          ? t("Refunded")
+                                          : payout.status;
+                              const statusColor =
+                                payout.status === 'settled' || payout.status === 'paid_out'
+                                  ? 'text-emerald-700 bg-emerald-50'
+                                  : payout.status === 'available'
+                                    ? 'text-sky-700 bg-sky-50'
+                                    : payout.status === 'pending_clearance'
+                                      ? 'text-amber-700 bg-amber-50'
+                                      : payout.status === 'on_hold'
+                                        ? 'text-slate-700 bg-slate-50'
+                                        : 'text-slate-700 bg-slate-50';
+                              return (
+                                <tr
+                                  key={payout.id}
+                                  className="hover:bg-slate-25 transition-colors"
+                                >
+                                  <td className="px-4 py-3">
+                                    <p className="text-xs font-bold text-slate-900">
+                                      {payout.booking_id}
+                                    </p>
+                                    <p className="text-[10px] text-slate-500">
+                                      {new Date(payout.created_at).toLocaleDateString()}
+                                    </p>
+                                  </td>
+                                  <td className="px-4 py-3 text-slate-900">
+                                    {fmtMoney((payout.gross_amount_cents ?? 0) / 100)}
+                                  </td>
+                                  <td className="px-4 py-3 text-slate-900">
+                                    {fmtMoney((payout.platform_fee_cents ?? 0) / 100)}
+                                  </td>
+                                  <td className="px-4 py-3 font-bold text-emerald-700">
+                                    {fmtMoney((payout.net_amount_cents ?? 0) / 100)}
+                                  </td>
+                                  <td className="px-4 py-3">
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusColor}`}
+                                    >
+                                      {statusLabel}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-slate-500">
+                                    {payout.available_at ? (
+                                      <p className="text-xs">
+                                        {new Date(
+                                          payout.available_at,
+                                        ).toLocaleDateString()}
+                                      </p>
+                                     ) : (
+                                       <span className="text-xs text-slate-400">
+                                         —
+                                       </span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
                 <ProBadgeProgress result={badgeResult} showRules />
 
                 <section className="rounded-2xl border border-amber-100 bg-amber-50 p-5">
@@ -4838,23 +5651,40 @@ export default function HomePage() {
                         )}
                         <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
                           {t("{count} jobs", { count: activeBookings.length })}
+                          {historyBookings.length > 0 && (
+                            <span className="ml-1 font-normal text-slate-500">
+                              {t("(+{count} completed)", { count: historyBookings.length })}
+                            </span>
+                          )}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => setAllJobsExpanded(!jobsExpandedAll)}
+                          className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          {jobsExpandedAll ? t("Collapse all") : t("Expand all")}
+                        </button>
                       </div>
                     </div>
                     <div className="mt-4 space-y-3">
-                      {activeBookings.length === 0 && (
+                      {dashboardBookings.length === 0 && (
                         <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
                           {t("No incoming or active jobs right now.")}
                         </p>
                       )}
-                      {activeBookings.map((booking, index) => (
-                        <article
+                      {jobList.map((booking, index) => (
+<article
                           key={
                             booking.id || booking.code || `pro-booking-${index}`
                           }
                           className="min-w-0 break-words rounded-2xl border border-slate-200 p-4"
                         >
-                          <div className="flex flex-wrap items-start justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleJobExpansion(booking)}
+                          aria-expanded={isJobExpanded(booking)}
+                          className="flex w-full items-start justify-between gap-3 min-w-0 rounded-xl text-left"
+                        >
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-emerald-700">
                                 {booking.code}
@@ -4868,7 +5698,7 @@ export default function HomePage() {
                               </p>
                             </div>
                             <span
-                              className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                              className={`shrink-0 self-start rounded-full px-2.5 py-1 text-[10px] font-bold ${
                                 booking.status === "Completed"
                                   ? "bg-emerald-100 text-emerald-800"
                                   : booking.status === "Confirmed"
@@ -4878,7 +5708,18 @@ export default function HomePage() {
                             >
                               {known(booking.status)}
                             </span>
-                          </div>
+                        </button>
+                        <div className="mt-2 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => toggleJobExpansion(booking)}
+                            className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            {isJobExpanded(booking)
+                              ? t("Hide details")
+                              : t("View details")}
+                          </button>
+                        </div>
 
                           {booking.status === "Pending Pro Confirmation" &&
                             !(
@@ -4936,6 +5777,8 @@ export default function HomePage() {
                               </div>
                             )}
 
+                          {isJobExpanded(booking) && (
+                          <>
                           {booking.status === "Pending Pro Confirmation" &&
                             booking.paymentMode === "stripe" &&
                             booking.paymentStatus === "pending" && (
@@ -4956,7 +5799,7 @@ export default function HomePage() {
                                 {t("Accept & Confirm Job")}
                               </button>
                             )}
-                          {booking.status === "Confirmed" && (
+                          {booking.status === "Confirmed" && !booking.proCompletedAt && (
                             <button
                               type="button"
                               disabled={completionInFlightRef.current}
@@ -4965,7 +5808,19 @@ export default function HomePage() {
                             >
                               {completionInFlightRef.current
                                 ? t("Confirming job completion...")
-                                : t("Confirm Job Completed")}
+                                : t("Mark Job Done")}
+                            </button>
+                          )}
+                          {(booking.status === "Confirmed" ||
+                            booking.status === "Pending confirmation") &&
+                            booking.proCompletedAt &&
+                            !booking.customerCompletedAt && (
+                            <button
+                              type="button"
+                              disabled
+                              className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 text-sm font-bold text-slate-500"
+                            >
+                              {t("Waiting for customer confirmation")}
                             </button>
                           )}
                           {isSupabaseConfigured && booking.id && (
@@ -4980,6 +5835,7 @@ export default function HomePage() {
                           <div className="mt-3 grid gap-2 sm:grid-cols-2">
                             <ChecklistPanel
                               title={t("Pre-Service Checklist")}
+                              optional
                               items={
                                 booking.preChecklist ??
                                 createPreServiceChecklist()
@@ -4994,6 +5850,7 @@ export default function HomePage() {
                             />
                             <ChecklistPanel
                               title={t("Post-Service Checklist")}
+                              optional
                               items={
                                 booking.postChecklist ??
                                 createPostServiceChecklist()
@@ -5008,19 +5865,30 @@ export default function HomePage() {
                             />
                           </div>
 
-                          <BeforeAfterProofGallery
-                            proof={booking.serviceProof ?? {}}
-                            onChange={(proof) =>
-                              updateBookingProof(booking.code, proof)
-                            }
-                            onPreview={setImagePreview}
-                          />
-
-                          <div className="mt-3 rounded-xl bg-sky-50 p-3">
-                            <p className="text-xs font-bold text-sky-900">
-                              {t("Platform message")}
+                            <BeforeAfterProofGallery
+                              proof={booking.serviceProof ?? {}}
+                              onChange={(proof) =>
+                                updateBookingProof(booking.code, proof)
+                              }
+                              onPreview={setImagePreview}
+                              locked={Boolean((booking as LocalBooking & { proofLockedAt?: string }).proofLockedAt)}
+                            />
+                            <p className="mt-2 text-[10px] text-slate-500">
+                              {t(
+                                "Before & After Proof is the official completion record.",
+                              )}
                             </p>
-                            <MessageBubbles
+
+                            <div className="mt-3 rounded-xl bg-sky-50 p-3">
+                              <p className="text-xs font-bold text-sky-900">
+                                {t("Platform message")}
+                              </p>
+                              <p className="mt-1 text-[10px] text-slate-500">
+                                {t(
+                                  "Chat attachments are conversation context.",
+                                )}
+                              </p>
+                              <MessageBubbles
                               messages={booking.messages}
                               onPreview={setImagePreview}
                               currentSender="pro"
@@ -5040,11 +5908,12 @@ export default function HomePage() {
                               compact
                             />
                           </div>
+                          </>
+                        )}
                         </article>
                       ))}
                     </div>
                   </div>
-
                   <aside className="h-fit min-w-0 space-y-4">
                     <ProAvailabilityManager
                       proId={dashboardProvider.id}
@@ -6616,7 +7485,7 @@ export default function HomePage() {
           />
           <aside
             ref={bookingsDrawerRef}
-            className="absolute right-0 top-0 h-full w-full max-w-md overflow-y-auto bg-white shadow-xl"
+            className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto bg-white shadow-xl"
           >
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
               <div>
@@ -6643,7 +7512,7 @@ export default function HomePage() {
                 ×
               </button>
             </div>
-            <div className="space-y-3 p-5">
+            <div className="space-y-3 p-4">
               {statusMsg && (
                 <p
                   role="status"
@@ -6941,222 +7810,317 @@ export default function HomePage() {
                   </a>
                 </div>
               ) : (
-                myBookings.map((booking, index) => (
-                  <article
-                    key={booking.id || booking.code || `booking-${index}`}
-                    ref={
-                      notificationBookingCode === booking.code &&
-                      !notificationNavigation?.message
-                        ? notificationBookingRef
-                        : undefined
-                    }
-                    tabIndex={
-                      notificationBooking?.code === booking.code &&
-                      !notificationNavigation?.message
-                        ? -1
-                        : undefined
-                    }
-                    className={`scroll-mt-24 rounded-2xl border p-4 ${
-                      notificationBooking?.code === booking.code
-                        ? "border-emerald-500 ring-2 ring-emerald-200"
-                        : "border-slate-200"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-bold text-emerald-700">
-                          {booking.code}
-                        </p>
-                        <h3 className="mt-0.5 font-bold text-slate-900">
-                          {booking.providerName}
-                        </h3>
-                        <p className="text-xs text-slate-500">
-                          {booking.businessName}
-                        </p>
-                      </div>
-                      <span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800">
-                        {known(booking.status)}
-                      </span>
-                    </div>
-                    {(() => {
-                      const bookingPro = providers.find(
-                        (provider) => provider.id === booking.providerId,
-                      );
-                      if (!bookingPro) return null;
-                      const badge = badgeForProvider(
-                        bookingPro,
-                        bookings,
-                        customerReviews,
-                      );
-                      return (
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <ProBadgePill badge={badge.badge} />
-                          <span className="text-[10px] text-slate-500">
-                            {t("{score}/100 trust score", {
-                              score: badge.trustScore,
-                            })}
-                          </span>
-                        </div>
-                      );
-                    })()}
-                    <p className="mt-3 text-sm text-slate-700">
-                      {booking.status === "Confirmed" && booking.acceptedDate
-                        ? `${known(formatDate(booking.acceptedDate, locale))} · ${known(timeSlotLabel(booking.acceptedTimeSlot ?? booking.timeSlot))}`
-                        : `${known(formatDate(booking.date, locale))} · ${known(timeSlotLabel(booking.timeSlot))}`}
-                    </p>
-                    {booking.paymentMode === "preview" && (
-                      <p className="mt-1 text-xs font-semibold text-amber-700">
-                        {t("Test booking — no payment or payout")}
-                      </p>
-                    )}
-                    {booking.paymentMode === "stripe_test" && (
-                      <p className="mt-1 text-xs font-semibold text-amber-700">
-                        {t("Stripe test payment — no real payment or payout")}
-                      </p>
-                    )}
-                    {booking.paymentMode === "stripe" &&
-                      booking.paymentStatus === "pending" &&
-                      booking.status === "Pending Pro Confirmation" && (
-                        <button
-                          type="button"
-                          disabled={isCheckoutLoading}
-                          onClick={() => {
-                            if (checkoutInFlightRef.current) return;
-                            void runCheckoutAction(async () => {
-                              await beginStripeCheckout(booking);
-                              return true;
-                            }, "Could not resume Stripe checkout.");
-                          }}
-                          className="mt-3 w-full rounded-xl bg-emerald-700 py-2.5 text-sm font-bold text-white disabled:opacity-50"
-                        >
-                          {t(
-                            isCheckoutLoading
-                              ? "Opening checkout…"
-                              : "Resume Stripe checkout",
-                          )}
-                        </button>
-                      )}
-                    {isSupabaseConfigured && booking.id && (
-                      <a
-                        href={`/disputes?bookingId=${encodeURIComponent(booking.id)}`}
-                        className="mt-3 block w-full rounded-xl border border-amber-300 bg-amber-50 py-2.5 text-center text-sm font-bold text-amber-900"
-                      >
-                        Open Dispute
-                      </a>
-                    )}
-                    {booking.alternateDate && (
-                      <p className="mt-1 text-xs text-slate-500">
-                        {t("Alternate:")}{" "}
-                        {formatDate(booking.alternateDate, locale)} ·{" "}
-                        {known(timeSlotLabel(booking.alternateTimeSlot))}
-                      </p>
-                    )}
-                    {(booking.customerZip || booking.customerCity) && (
-                      <p className="mt-1 text-xs text-slate-500">
-                        📍{" "}
-                        {[
-                          booking.customerAddress,
-                          booking.customerCity,
-                          booking.customerZip,
-                        ]
-                          .filter(Boolean)
-                          .join(", ")}
-                      </p>
-                    )}
-                    {booking.status === "Completed" && (
-                      <button
-                        type="button"
-                        onClick={() => bookAgain(booking)}
-                        className="mt-3 w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2.5 text-sm font-bold text-emerald-800"
-                      >
-                        {t("Book Again")}
-                      </button>
-                    )}
-                    <div className="mt-3 grid gap-2">
-                      <ChecklistPanel
-                        title="Pre-Service Checklist"
-                        items={
-                          booking.preChecklist ?? createPreServiceChecklist()
-                        }
-                        onToggle={(itemId) =>
-                          toggleBookingChecklist(
-                            booking.code,
-                            "preChecklist",
-                            itemId,
-                          )
-                        }
-                      />
-                      <ChecklistPanel
-                        title="Post-Service Checklist"
-                        items={
-                          booking.postChecklist ?? createPostServiceChecklist()
-                        }
-                        onToggle={(itemId) =>
-                          toggleBookingChecklist(
-                            booking.code,
-                            "postChecklist",
-                            itemId,
-                          )
-                        }
-                      />
-                    </div>
-                    <BeforeAfterProofGallery
-                      proof={booking.serviceProof ?? {}}
-                      onChange={(proof) =>
-                        updateBookingProof(booking.code, proof)
-                      }
-                      onPreview={setImagePreview}
-                    />
-                    <div
+                <div className="space-y-6">
+                  {myBookings.map((booking, index) => (
+                    <article
+                      key={booking.id || booking.code || `booking-${index}`}
                       ref={
                         notificationBookingCode === booking.code &&
-                        notificationNavigation?.message
-                          ? notificationMessageRef
+                        !notificationNavigation?.message
+                          ? notificationBookingRef
                           : undefined
                       }
                       tabIndex={
                         notificationBooking?.code === booking.code &&
-                        notificationNavigation?.message
+                        !notificationNavigation?.message
                           ? -1
                           : undefined
                       }
-                      className="mt-3 scroll-mt-24 rounded-xl bg-sky-50 p-3"
+                      className={`px-5 py-5 sm:px-6 sm:py-6 rounded-2xl overflow-hidden box-border min-w-0 scroll-mt-24 bg-white border shadow-sm ${
+                        notificationBooking?.code === booking.code
+                          ? "border-emerald-500 ring-2 ring-emerald-200"
+                          : "border-slate-200/90"
+                      }`}
                     >
-                      <p className="text-xs font-bold text-sky-900">
-                        {t("Platform messages")}
-                      </p>
-                      {booking.messages.length > 0 ? (
-                        <MessageBubbles
-                          messages={booking.messages}
-                          onPreview={setImagePreview}
-                          currentSender="customer"
-                        />
-                      ) : (
-                        <p className="mt-1 text-xs text-sky-700">
-                          {t(
-                            "No messages yet. Booking remains inside Life Market.",
+                      <div className="space-y-4">
+                        {/* Header bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <p className="truncate min-w-0 text-xs font-bold text-emerald-700">
+                              {booking.code}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard
+                                  .writeText(booking.code)
+                                  .then(() => setStatusMsg(`Copied ${booking.code}`))
+                                  .catch(() => {});
+                              }}
+                              aria-label={t("Copy")}
+                              className="shrink-0 rounded p-1 text-[10px] font-bold text-slate-500 hover:bg-slate-100"
+                            >
+                              {t("Copy")}
+                            </button>
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                              booking.status === "Completed"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : booking.status === "Confirmed"
+                                  ? "bg-sky-100 text-sky-800"
+                                  : "bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {known(booking.status)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                          <div className="min-w-0">
+                            <h3 className="font-bold text-slate-900">
+                              {booking.providerName}
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                              {booking.businessName}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
+                            {(() => {
+                              const bookingPro = providers.find(
+                                (provider) => provider.id === booking.providerId,
+                              );
+                              if (!bookingPro) return null;
+                              const badge = badgeForProvider(
+                                bookingPro,
+                                bookings,
+                                customerReviews,
+                              );
+                              return (
+                                <>
+                                  <ProBadgePill badge={badge.badge} />
+                                  <span className="shrink-0 text-[10px] text-slate-500">
+                                    {t("{score}/100 trust score", {
+                                      score: badge.trustScore,
+                                    })}
+                                  </span>
+                                </>
+                              );
+                            })()}
+                          </div>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-700">
+                          {booking.status === "Confirmed" && booking.acceptedDate
+                            ? `${known(formatDate(booking.acceptedDate, locale))} · ${known(timeSlotLabel(booking.acceptedTimeSlot ?? booking.timeSlot))}`
+                            : `${known(formatDate(booking.date, locale))} · ${known(timeSlotLabel(booking.timeSlot))}`}
+                          {booking.customerZip && (
+                            <> · {booking.customerZip}</>
                           )}
                         </p>
-                      )}
-                      <MessageComposer
-                        onSend={(text, attachments) =>
-                          sendThreadMessage(
-                            booking.code,
-                            "customer",
-                            text,
-                            attachments,
-                          )
-                        }
-                        onPreview={setImagePreview}
-                        placeholder="Send a message through Life Market..."
-                        sendLabel="Send message"
-                        compact
-                      />
+                        {booking.paymentMode === "preview" && (
+                          <p className="mt-1 text-xs font-semibold text-amber-700">
+                            {t("Test booking — no payment or payout")}
+                          </p>
+                        )}
+                        {booking.paymentMode === "stripe_test" && (
+                          <p className="mt-1 text-xs font-semibold text-amber-700">
+                            {t("Stripe test payment — no real payment or payout")}
+                          </p>
+                        )}
+                        {booking.paymentMode === "stripe" &&
+                          booking.paymentStatus === "pending" &&
+                          booking.status === "Pending Pro Confirmation" && (
+                            <button
+                              type="button"
+                              disabled={isCheckoutLoading}
+                              onClick={() => {
+                                if (checkoutInFlightRef.current) return;
+                                void runCheckoutAction(async () => {
+                                  await beginStripeCheckout(booking);
+                                  return true;
+                                }, "Could not resume Stripe checkout.");
+                              }}
+                              className="mt-2 w-full rounded-xl bg-emerald-700 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                            >
+                              {t(
+                                isCheckoutLoading
+                                  ? "Opening checkout…"
+                                  : "Resume Stripe checkout",
+                              )}
+                            </button>
+                          )}
+                        {booking.alternateDate && (
+                          <p className="mt-1 text-xs text-slate-500">
+                            {t("Alternate:")}{" "}
+                            {formatDate(booking.alternateDate, locale)} ·{" "}
+                            {known(timeSlotLabel(booking.alternateTimeSlot))}
+                          </p>
+                        )}
+                        {(booking.customerZip || booking.customerCity) && (
+                          <p className="mt-1 text-xs text-slate-500">
+                            📍{" "}
+                            {[
+                              booking.customerAddress,
+                              booking.customerCity,
+                              booking.customerZip,
+                            ]
+                              .filter(Boolean)
+                              .join(", ")}
+                          </p>
+                        )}
+                        {booking.status === "Completed" && (
+                          <button
+                            type="button"
+                            onClick={() => bookAgain(booking)}
+                            className="mt-2 w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2.5 text-sm font-bold text-emerald-800"
+                          >
+                            {t("Book Again")}
+                          </button>
+                        )}
+                        {/* Checklists section */}
+                        <section className="w-full max-w-full box-border rounded-xl border border-slate-200/70 bg-slate-50/70 min-w-0 overflow-hidden p-3">
+                          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1">
+                            {t("Checklists")}
+                          </h4>
+                          <div className="grid min-w-0 gap-2">
+                            <ChecklistPanel
+                              title="Pre-Service Checklist"
+                              optional
+                              items={
+                                booking.preChecklist ?? createPreServiceChecklist()
+                              }
+                              onToggle={(itemId) =>
+                                toggleBookingChecklist(
+                                  booking.code,
+                                  "preChecklist",
+                                  itemId,
+                                )
+                              }
+                            />
+                            <ChecklistPanel
+                              title="Post-Service Checklist"
+                              optional
+                              items={
+                                booking.postChecklist ?? createPostServiceChecklist()
+                              }
+                              onToggle={(itemId) =>
+                                toggleBookingChecklist(
+                                  booking.code,
+                                  "postChecklist",
+                                  itemId,
+                                )
+                              }
+                            />
+                          </div>
+                        </section>
+                        {/* Before & After Proof section */}
+                        <section className="w-full max-w-full box-border rounded-xl border border-slate-200/70 bg-slate-50/70 min-w-0 overflow-hidden p-3">
+                          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                            {t("Before & After Proof")}
+                          </h4>
+                          <BeforeAfterProofGallery
+                            proof={booking.serviceProof ?? {}}
+                            onChange={(proof) =>
+                              updateBookingProof(booking.code, proof)
+                            }
+                            onPreview={setImagePreview}
+                            locked={Boolean((booking as LocalBooking & { proofLockedAt?: string }).proofLockedAt)}
+                          />
+                          <p className="mt-2 text-[10px] text-slate-500">
+                            {t(
+                              "Before & After Proof is the official completion record.",
+                            )}
+                          </p>
+                        </section>
+                        {/* Platform messages section */}
+                        <section className="w-full max-w-full box-border rounded-xl border border-slate-200/70 bg-slate-50/70 min-w-0 overflow-hidden p-3">
+                          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                            {t("Platform messages")}
+                          </h4>
+                          <p className="mt-1 text-[10px] text-slate-500">
+                            {t("Chat attachments are conversation context.")}
+                          </p>
+                          {booking.messages.length > 0 ? (
+                            <MessageBubbles
+                              messages={booking.messages}
+                              onPreview={setImagePreview}
+                              currentSender="customer"
+                            />
+                          ) : (
+                            <p className="mt-1 text-xs text-sky-700">
+                              {t(
+                                "No messages yet. Booking remains inside Life Market.",
+                              )}
+                            </p>
+                          )}
+                          <MessageComposer
+                            onSend={(text, attachments) =>
+                              sendThreadMessage(
+                                booking.code,
+                                "customer",
+                                text,
+                                attachments,
+                              )
+                            }
+                            onPreview={setImagePreview}
+                            placeholder="Send a message through Life Market..."
+                            sendLabel="Send message"
+                            compact
+                          />
+                        </section>
                     </div>
-                    {booking.status === "Confirmed" && !booking.customerCompletedAt && (
+                    {(
+                      booking.status === "Confirmed" ||
+                      booking.status === "Pending confirmation"
+                    ) &&
+                      !booking.customerCompletedAt && (
+                      <section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                        {booking.proCompletedAt ? (
+                          <>
+                            <h4 className="text-sm font-bold text-amber-950">
+                              {t("Provider marked job done — confirm to complete")}
+                            </h4>
+                            <p className="mt-1 text-xs text-amber-800">
+                              {t("The provider has confirmed job completion. Confirm to finalize.")}
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <h4 className="text-sm font-bold text-amber-950">
+                              {t("Confirm Job Completion")}
+                            </h4>
+                            <p className="mt-1 text-xs text-amber-800">
+                              {t("Confirm once the job is done to mark it complete.")}
+                            </p>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          disabled={completionInFlightRef.current}
+                          onClick={() =>
+                            confirmCustomerCompletion(booking.code)
+                          }
+                          className="mt-2 w-full rounded-lg bg-amber-600 py-2 text-xs font-bold text-white disabled:opacity-50"
+                        >
+                          {completionInFlightRef.current
+                            ? t("Confirming job completion...")
+                            : t("Confirm Completion")}
+                        </button>
+                          </section>
+                        )}
+                        {isSupabaseConfigured && booking.id && (
+                          <div className="mt-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                window.location.href = `/disputes?bookingId=${encodeURIComponent(
+                                  booking.id,
+                                )}`;
+                              }}
+                              className="w-full rounded-lg border border-slate-200 bg-white py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              {t("Open Dispute")}
+                            </button>
+                            <p className="mt-1 text-[10px] text-slate-500">
+                              {t(
+                                "Open a formal dispute with Life Market if something went wrong with this job.",
+                              )}
+                            </p>
+                          </div>
+                        )}
+                      {booking.status === "Completed" && !booking.customerRating && (
                       <section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
                         <h4 className="text-sm font-bold text-amber-950">
-                          {t("Confirm Job Completed")}
+                          {t("Rate your service")}
                         </h4>
                         <div className="mt-2 flex gap-1" role="group" aria-label={t("Choose a star rating")}>
                           {[1, 2, 3, 4, 5].map((rating) => (
@@ -7230,7 +8194,7 @@ export default function HomePage() {
                           className="mt-2 w-full rounded-lg bg-amber-600 py-2 text-xs font-bold text-white disabled:opacity-50"
                         >
                           {completionInFlightRef.current
-                            ? t("Confirming job completion...")
+                            ? t("Submitting review...")
                             : t("Submit Review")}
                         </button>
                       </section>
@@ -7257,7 +8221,8 @@ export default function HomePage() {
                       </section>
                     )}
                   </article>
-                ))
+                ))}
+              </div>
               )}
             </div>
           </aside>

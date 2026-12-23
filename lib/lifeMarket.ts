@@ -239,6 +239,9 @@ export interface ProofPhoto {
   dataUrl: string;
   caption: string;
   updatedAt: string;
+  /** Optional storage bucket path or full URL, used when dataUrl is unavailable. */
+  path?: string;
+  url?: string;
 }
 
 export interface ServiceProof {

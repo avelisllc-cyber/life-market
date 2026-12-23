@@ -297,6 +297,63 @@ test('overlapping booking loads clear resolved conflict markers without affectin
   assert.deepEqual(JSON.parse(records.get('life-market-booking-sync-conflicts')), ['account-a:LM-other', 'account-b:LM-cancelled']);
 });
 
+test('stale bookings whose messages are unavailable are skipped without an account sync error', async () => {
+  const rows = [
+    {
+      id: 'id-live',
+      code: 'LM-live',
+      customer_id: 'account-a',
+      provider_id: 'pro-1',
+      provider_name: 'Test Pro',
+      category: 'cleaning',
+      preferred_date: '2026-12-20',
+      preferred_time_slot: 'morning',
+      status: 'confirmed',
+      total_amount: 46.2,
+      created_at: '2026-12-01T00:00:00Z',
+    },
+    {
+      id: 'id-stale',
+      code: 'LM-stale',
+      customer_id: 'account-a',
+      provider_id: 'pro-1',
+      provider_name: 'Test Pro',
+      category: 'cleaning',
+      preferred_date: '2026-12-21',
+      preferred_time_slot: 'morning',
+      status: 'confirmed',
+      total_amount: 46.2,
+      created_at: '2026-12-02T00:00:00Z',
+    },
+  ];
+  globalThis.accountTestClient = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
+    from(table) {
+      return {
+        select() { return this; },
+        eq(column, value) {
+          if (table === 'messages') {
+            this.order = async () => value === 'id-stale'
+              ? { data: null, error: { message: 'Booking is not available to this account.' } }
+              : { data: [], error: null };
+            return this;
+          }
+          if (table === 'bookings') {
+            this.order = async () => ({ data: rows, error: null });
+            return this;
+          }
+          this.order = async () => ({ data: [], error: null });
+          return this;
+        },
+      };
+    },
+  };
+  const result = await loadBookings();
+  assert.equal(result.ok, true);
+  assert.equal(result.mode, 'supabase');
+  assert.deepEqual(result.data?.map((booking) => booking.code), ['LM-live']);
+});
+
 test('sync reports only the last slot conflict while preserving other errors and suppression markers', async (t) => {
   const oldWindow = globalThis.window;
   const oldCustomEvent = globalThis.CustomEvent;

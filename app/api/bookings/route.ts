@@ -12,6 +12,64 @@ import { developmentHoldCleanupEnabled, scheduleDevelopmentHoldCleanup } from '@
 import { cleanupBookingHolds } from '@/lib/booking-holds';
 import { checkoutReadiness } from '@/lib/checkout-readiness';
 
+function holdExpiredReleasable(
+  booking: {
+    provider_id: string;
+    status: string;
+    payment_status: string;
+    payment_mode: string | null;
+    preferred_date: string | null;
+    preferred_time_slot: string | null;
+    alternate_date: string | null;
+    alternate_time_slot: string | null;
+    customer_name: string | null;
+    customer_email: string | null;
+    customer_address: string | null;
+    customer_city: string | null;
+    customer_zip: string | null;
+    saved_address_id: string | null;
+    selected_package: unknown;
+    add_ons: unknown;
+    total_amount: number;
+    applied_commission_rate: number;
+  },
+  providerId: string, date: string, slot: string,
+  alternateDate: string, alternateSlot: string,
+  input: Record<string, unknown>,
+  amounts: { commissionRate: number; totalAmount: number; proPayoutAmount: number },
+): boolean {
+  // Only the customer's own abandoned pending_payment hold on this exact
+  // Pro/date/slot/address/price is safe to extend/reuse; any other mismatch
+  // (wrong provider, different slot, different customer data, changed price)
+  // must still 409.
+  if (booking.provider_id !== providerId) return false;
+  if (booking.status !== 'pending_payment' || booking.payment_status !== 'pending' || booking.payment_mode !== 'stripe') return false;
+  if (booking.preferred_date !== date || booking.preferred_time_slot !== slot) return false;
+  if ((booking.alternate_date ?? '') !== alternateDate || (booking.alternate_time_slot ?? '') !== alternateSlot) return false;
+  const text = (value: unknown, limit: number) => typeof value === 'string' && value.length <= limit ? value.trim() : '';
+  const customerName = text(input.customerName, 120);
+  const customerEmail = text(input.customerEmail, 254);
+  const customerAddress = text(input.customerAddress, 120);
+  const customerCity = text(input.customerCity, 80);
+  const customerZip = text(input.customerZip, 5);
+  const savedAddressId = text(input.savedAddressId, 120);
+  if ((booking.customer_name ?? '') !== customerName) return false;
+  if ((booking.customer_email ?? '') !== customerEmail) return false;
+  if ((booking.customer_address ?? '') !== customerAddress) return false;
+  if ((booking.customer_city ?? '') !== customerCity) return false;
+  if ((booking.customer_zip ?? '') !== customerZip) return false;
+  if ((booking.saved_address_id ?? '') !== savedAddressId) return false;
+  const addOns = input.addOns;
+  const bookingAddOns = Array.isArray(booking.add_ons) ? booking.add_ons as unknown[] : null;
+  if (!Array.isArray(addOns) || addOns.length !== bookingAddOns?.length) return false;
+  if (!bookingAddOns || addOns.some((item) => !bookingAddOns.includes((item as { label: string }).label))) return false;
+  const hours = (booking.selected_package as { hours?: number } | null)?.hours;
+  if (hours !== input.hours) return false;
+  if (Number(booking.applied_commission_rate) !== amounts.commissionRate) return false;
+  if (Math.abs(Number(booking.total_amount) - amounts.totalAmount) > 0.001) return false;
+  return true;
+}
+
 export async function POST(request: NextRequest) {
   let body: Record<string, unknown>;
   try {
@@ -107,17 +165,24 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ error: 'Could not verify the booking. Please retry.' }, { status: 503 });
   }
-  if (existingBooking && (existingBooking.provider_id !== providerId ||
-      existingBooking.status !== 'pending_payment' || existingBooking.payment_status !== 'pending' || existingBooking.payment_mode !== 'stripe' ||
-      !existingBooking.hold_expires_at || Date.parse(existingBooking.hold_expires_at) <= Date.now() ||
-      existingBooking.preferred_date !== date || existingBooking.preferred_time_slot !== slot ||
-      (existingBooking.alternate_date ?? '') !== alternateDate || (existingBooking.alternate_time_slot ?? '') !== alternateSlot ||
-      (existingBooking.customer_name ?? '') !== text(input.customerName, 120) ||
-      (existingBooking.customer_email ?? '') !== text(input.customerEmail, 254) ||
-      (existingBooking.customer_address ?? '') !== text(input.customerAddress, 120) ||
-      (existingBooking.customer_city ?? '') !== text(input.customerCity, 80) ||
-      (existingBooking.customer_zip ?? '') !== text(input.customerZip, 5) ||
-      (existingBooking.saved_address_id ?? '') !== text(input.savedAddressId, 120))) {
+  const existing = existingBooking;
+  const holdExpired = !existing || !existing.hold_expires_at ||
+    Number.isNaN(Date.parse(existing.hold_expires_at)) ||
+    Date.parse(existing.hold_expires_at) <= Date.now();
+  const releasable = holdExpired && !!existing &&
+    holdExpiredReleasable(existing, providerId, date, slot, alternateDate, alternateSlot, input, amounts);
+  const matchesPendingHold = !!existing && !holdExpired &&
+    existing.provider_id === providerId &&
+    existing.status === 'pending_payment' && existing.payment_status === 'pending' && existing.payment_mode === 'stripe' &&
+    existing.preferred_date === date && existing.preferred_time_slot === slot &&
+    (existing.alternate_date ?? '') === alternateDate && (existing.alternate_time_slot ?? '') === alternateSlot &&
+    (existing.customer_name ?? '') === text(input.customerName, 120) &&
+    (existing.customer_email ?? '') === text(input.customerEmail, 254) &&
+    (existing.customer_address ?? '') === text(input.customerAddress, 120) &&
+    (existing.customer_city ?? '') === text(input.customerCity, 80) &&
+    (existing.customer_zip ?? '') === text(input.customerZip, 5) &&
+    (existing.saved_address_id ?? '') === text(input.savedAddressId, 120);
+  if (existing && !matchesPendingHold && !releasable) {
     return NextResponse.json({ error: 'The pending booking is not available for checkout.' }, { status: 409 });
   }
   const catalog = CATEGORY_ADD_ONS[normalizeCategory(provider.category)];
@@ -131,18 +196,44 @@ export async function POST(request: NextRequest) {
       return [{ id: `${providerId}-addon-${index}`, label: entry.label, price: entry.price }];
     }),
   ];
+  const reused = matchesPendingHold || releasable;
   if (addOns.some((item) => !allowedAddOns.some((allowed) =>
     allowed.id === item.id && allowed.label === item.label && allowed.price === item.price)) ||
-    (existingBooking && (Number(existingBooking.selected_package?.hours) !== hours ||
-    !Array.isArray(existingBooking.add_ons) || existingBooking.add_ons.length !== addOns.length ||
-    addOns.some((item) => !existingBooking.add_ons.includes(item.label)) ||
-    !existingBooking.preferred_date || !['morning', 'afternoon', 'evening'].includes(existingBooking.preferred_time_slot) ||
-    Number(existingBooking.applied_commission_rate) !== amounts.commissionRate ||
-    Math.abs(Number(existingBooking.total_amount) - amounts.totalAmount) > 0.001))) {
+    (reused && existing && (Number(existing.selected_package?.hours) !== hours ||
+    !Array.isArray(existing.add_ons) || existing.add_ons.length !== addOns.length ||
+    addOns.some((item) => !existing.add_ons.includes(item.label)) ||
+    !existing.preferred_date || !['morning', 'afternoon', 'evening'].includes(existing.preferred_time_slot) ||
+    Number(existing.applied_commission_rate) !== amounts.commissionRate ||
+    Math.abs(Number(existing.total_amount) - amounts.totalAmount) > 0.001))) {
     return NextResponse.json({ error: 'The Pro’s price or commission changed. Refresh the quote before booking.' }, { status: 409 });
   }
   if (amounts.totalAmount < 0.5) return NextResponse.json({ error: 'The total is below the minimum charge.' }, { status: 400 });
-  let booking = existingBooking;
+  let booking: typeof existing | null = null;
+  if (existing) {
+    if (matchesPendingHold) {
+      booking = existing;
+    } else if (releasable && existing) {
+      // The payment hold expired but everything else (provider, slot, date,
+      // customer, price) still matches: this is the customer's own abandoned
+      // hold. Re-extend its hold so they can resume checkout on the same
+      // booking instead of getting a spurious 409 or orphaning the slot.
+      const newHold = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      const { data: refreshed, error: refreshError } = await service.from('bookings')
+        .update({ hold_expires_at: newHold })
+        .eq('id', existing.id)
+        .eq('code', existing.code)
+        .eq('customer_id', auth.user.id)
+        .eq('provider_id', providerId)
+        .eq('status', 'pending_payment')
+        .eq('payment_status', 'pending')
+        .select('id, hold_expires_at').maybeSingle();
+      if (refreshError || !refreshed) {
+        console.error('Could not re-extend expired booking hold:', refreshError?.message);
+        return NextResponse.json({ error: 'Could not refresh the expired hold. Please retry.' }, { status: 503 });
+      }
+      booking = { ...existing, hold_expires_at: refreshed.hold_expires_at };
+    }
+  }
   if (!booking) {
     const { data: booked, error: availabilityError } = await service.rpc('get_pro_booked_slots', {
       p_pro_id: providerId, p_from: date, p_to: date,

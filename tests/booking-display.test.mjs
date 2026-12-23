@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearResolvedBookingConflicts, findNotificationBooking, isConfirmedOrPaidBooking, isOwnPendingPaymentBooking, isResolvedBookingConflict, isCustomerBooking, isLegacyDemoBooking, SLOT_CONFLICT_MESSAGE, visibleBookingNotifications } from '../lib/lifemarket/booking-display.ts';
+import { clearResolvedBookingConflicts, findNotificationBooking, filterProofNotifications, isConfirmedOrPaidBooking, isOwnPendingPaymentBooking, isProofNotification, isResolvedBookingConflict, isCustomerBooking, isLegacyDemoBooking, SLOT_CONFLICT_MESSAGE, visibleBookingNotifications } from '../lib/lifemarket/booking-display.ts';
 
 test('only the current customer’s pending payment or active hold resolves a conflict', () => {
   const future = new Date(Date.now() + 60000).toISOString();
@@ -75,4 +75,20 @@ test('hides orphaned preview and seeded demo notifications without deleting othe
   ];
   assert.deepEqual(visibleBookingNotifications(notifications, [{ code: 'current-preview' }]), notifications.slice(2));
   assert.equal(notifications.length, 5);
+});
+
+test('proof notifications are never rendered or counted', () => {
+  const proofItems = [
+    { type: 'proof', title: 'Before/After Proof Uploaded', body: 'New service proof was added to booking LM-2026-0001.', metadata: { bookingCode: 'LM-2026-0001' } },
+    { type: 'message', title: 'New service proof was added to booking LM-2026-0002.', body: 'A message was added to booking LM-2026-0002.', metadata: { bookingCode: 'LM-2026-0002' } },
+  ];
+  const realItems = [
+    { type: 'message', title: 'New Message', body: 'A message was added to booking LM-2026-0003.', metadata: { bookingCode: 'LM-2026-0003' } },
+  ];
+  const all = [...proofItems, ...realItems];
+  assert.equal(isProofNotification(proofItems[0]), true);
+  assert.equal(isProofNotification(proofItems[1]), true);
+  assert.equal(isProofNotification(realItems[0]), false);
+  assert.deepEqual(filterProofNotifications(all), realItems);
+  assert.equal(filterProofNotifications(all).length, 1);
 });

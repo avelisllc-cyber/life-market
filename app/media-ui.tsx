@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
 import Image from 'next/image';
 import type {
   ChatMessage,
@@ -10,6 +10,44 @@ import type {
 } from '@/lib/lifeMarket';
 import { maskContactDetails } from '@/lib/lifeMarket';
 import { useLanguage } from './language-provider';
+import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabaseClient';
+
+export const PROOF_BUCKET = 'booking-proofs';
+
+export function isProofPhoto(src: string | null | undefined): src is string {
+  return Boolean(src && src.trim().length > 0);
+}
+
+/**
+ * Resolve a stored proof to a renderable image URL.
+ * Prefers an inline dataUrl, then a full URL, then a signed URL for a bucket path.
+ * Returns null when nothing usable is stored.
+ */
+export async function resolveProofSrc(
+  photo: ProofPhoto | undefined | null,
+): Promise<string | null> {
+  if (!photo) return null;
+  if (isProofPhoto(photo.dataUrl)) return photo.dataUrl;
+  if (isProofPhoto(photo.url)) return photo.url;
+  const path = photo.path?.trim();
+  if (!path || !isSupabaseConfigured) return null;
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  const { data, error } = await supabase.storage
+    .from(PROOF_BUCKET)
+    .createSignedUrl(path, 60 * 60);
+  if (error || !data?.signedUrl) return null;
+  return data.signedUrl;
+}
+
+export function readProofSrcSync(
+  photo: ProofPhoto | undefined | null,
+): string | null {
+  if (!photo) return null;
+  if (isProofPhoto(photo.dataUrl)) return photo.dataUrl;
+  if (isProofPhoto(photo.url)) return photo.url;
+  return null;
+}
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -206,17 +244,41 @@ export function BeforeAfterProofGallery({
   proof,
   onChange,
   onPreview,
+  locked = false,
 }: {
   proof: ServiceProof;
-  onChange: (proof: ServiceProof) => void;
+  onChange: (
+    proof: ServiceProof,
+  ) => Promise<{ ok: boolean; error?: string }>;
   onPreview: (src: string) => void;
+  locked?: boolean;
 }) {
   const { t, known } = useLanguage();
-  const [error, setError] = useState('');
-
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
+  const [resolvedSrc, setResolvedSrc] = useState<Record<string, string | null>>({});
+  const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
+  const [retryToken, setRetryToken] = useState(0);
+  const proofKey = `${proof.before?.dataUrl ?? ""}|${proof.before?.path ?? ""}|${proof.before?.url ?? ""}::${proof.after?.dataUrl ?? ""}|${proof.after?.path ?? ""}|${proof.after?.url ?? ""}`;
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const next: Record<string, string | null> = {};
+      await Promise.all(
+        (['before', 'after'] as const).map(async (phase) => {
+          const src = await resolveProofSrc(proof[phase]);
+          if (active) next[phase] = src;
+        }),
+      );
+      if (active) setResolvedSrc(next);
+    })();
+    return () => {
+      active = false;
+    };
+    // Resolve whenever the stored proof (by content key) or retry token changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proofKey, retryToken]);
   async function choosePhoto(phase: 'before' | 'after', file: File | undefined) {
     if (!file) return;
-    setError('');
     try {
       const image = await readImageFile(file);
       const previous = proof[phase];
@@ -225,15 +287,42 @@ export function BeforeAfterProofGallery({
         caption: previous?.caption ?? (phase === 'before' ? 'Pre-work condition' : 'Completed & tested'),
         updatedAt: new Date().toISOString(),
       };
-      onChange({ ...proof, [phase]: photo });
+      setSaveErrors((current) => {
+        const next = { ...current };
+        delete next[phase];
+        return next;
+      });
+      const result = await onChange({ ...proof, [phase]: photo });
+      if (!result.ok) {
+        setSaveErrors((current) => ({ ...current, [phase]: result.error ?? 'Could not save photo.' }));
+      }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not load the selected image.');
+      setSaveErrors((current) => ({
+        ...current,
+        [phase]: reason instanceof Error ? reason.message : 'Could not load the selected image.',
+      }));
     }
   }
 
   function updateCaption(phase: 'before' | 'after', caption: string) {
     const photo = proof[phase];
     if (photo) onChange({ ...proof, [phase]: { ...photo, caption } });
+  }
+
+  function markImageError(
+    phase: 'before' | 'after',
+    event?: SyntheticEvent<HTMLImageElement>,
+  ) {
+    const currentSrc = event?.currentTarget?.src ?? '(unknown)';
+    setImageErrors((current) => ({ ...current, [phase]: true }));
+    if (typeof console !== 'undefined') {
+      console.warn(`[proof] image failed to load for ${phase}; currentSrc=${currentSrc}. Check the signed URL / storage object.`, { currentSrc });
+    }
+  }
+
+  function retryImage(phase: 'before' | 'after') {
+    setImageErrors((current) => ({ ...current, [phase]: false }));
+    setRetryToken((token) => token + 1);
   }
 
   return (
@@ -244,27 +333,71 @@ export function BeforeAfterProofGallery({
           const photo = proof[phase];
           const label = phase === 'before' ? 'Before Service' : 'After Service';
           return (
-            <div key={phase} className="rounded-lg bg-slate-50 p-2">
+            <div
+              key={phase}
+              className="relative h-36 overflow-hidden rounded-lg border border-dashed border-slate-200 bg-slate-50 p-2"
+            >
               <p className="text-[11px] font-bold text-slate-700">{t(label)}</p>
               {photo ? (
                 <>
-                  <button type="button" onClick={() => onPreview(photo.dataUrl)} className="mt-2 block w-full">
-                    <Image src={photo.dataUrl} alt={known(photo.caption || label)} width={640} height={400} unoptimized className="h-32 w-full rounded-lg object-cover" />
+                  <button type="button" onClick={() => onPreview(resolvedSrc[phase] ?? photo.dataUrl ?? photo.url ?? "")} className="block w-full">
+                    {resolvedSrc[phase] ? (
+                      <img
+                        src={resolvedSrc[phase]}
+                        alt="Before service proof"
+                        className="h-full w-full object-cover rounded-lg"
+                        onError={(event) => markImageError(phase, event)}
+                      />
+                    ) : isProofPhoto(photo.dataUrl) || isProofPhoto(photo.url) ? (
+                      <img
+                        src={photo.dataUrl || photo.url}
+                        alt="Before service proof"
+                        className="h-full w-full object-cover rounded-lg"
+                        onError={(event) => markImageError(phase, event)}
+                      />
+                    ) : isProofPhoto(photo.path) ? (
+                      <span className="flex h-24 w-full items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-[11px] text-slate-500">
+                        {known('Loading proof…')}
+                      </span>
+                    ) : null}
                   </button>
-                  <input value={known(photo.caption)} onChange={(event) => updateCaption(phase, event.target.value)} maxLength={100} placeholder={t('Add a short caption')} className="mt-2 w-full rounded-lg border px-2 py-1.5 text-xs" />
-                  <button type="button" onClick={() => onChange({ ...proof, [phase]: undefined })} className="mt-1 text-[11px] font-semibold text-red-700">{t('Remove photo')}</button>
+                  {imageErrors[phase] && (
+                    <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold text-amber-700">
+                      <span>{known('Preview unavailable.')}</span>
+                      <button type="button" onClick={() => retryImage(phase)} className="underline underline-offset-2">
+                        {known('Retry')}
+                      </button>
+                    </div>
+                  )}
+                  {!locked && (
+                    <>
+                      <input value={known(photo.caption)} onChange={(event) => updateCaption(phase, event.target.value)} maxLength={100} placeholder={t('Add a short caption')} className="mt-2 w-full rounded-lg border px-2 py-1.5 text-xs" />
+                      <button type="button" onClick={() => onChange({ ...proof, [phase]: undefined })} className="mt-1 text-[11px] font-semibold text-red-700">{t('Remove photo')}</button>
+                    </>
+                  )}
+                  {locked && (
+                    <p className="mt-1 text-[10px] font-semibold text-slate-500">
+                      {known('Proof locked after completion.')}
+                    </p>
+                  )}
                 </>
               ) : (
-                <label className="mt-2 flex h-32 cursor-pointer items-center justify-center rounded-lg border border-dashed bg-white text-center text-xs font-semibold text-slate-500">
-                  {t(phase === 'before' ? 'Upload before photo' : 'Upload after photo')}
-                  <input type="file" accept="image/*" onChange={(event) => { void choosePhoto(phase, event.target.files?.[0]); event.currentTarget.value = ''; }} className="sr-only" />
-                </label>
+                !locked && (
+                  <label className="flex h-24 cursor-pointer items-center justify-center rounded-lg border border-dashed bg-white text-center text-xs font-semibold text-slate-500">
+                    {t(phase === 'before' ? 'Upload before photo' : 'Upload after photo')}
+                    <input type="file" accept="image/*" onChange={(event) => { void choosePhoto(phase, event.target.files?.[0]); event.currentTarget.value = ''; }} className="sr-only" />
+                  </label>
+                )
+              )}
+              {saveErrors[phase] && (
+                <p role="alert" className="mt-1 text-[10px] font-semibold text-red-700">
+                  {known(saveErrors[phase])}
+                </p>
               )}
             </div>
           );
         })}
       </div>
-      {error && <p role="alert" className="mt-2 text-xs font-semibold text-red-700">{known(error)}</p>}
     </section>
   );
 }
