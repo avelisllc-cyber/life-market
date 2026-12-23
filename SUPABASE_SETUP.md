@@ -199,3 +199,45 @@ Verify the job and its HTTP responses in Supabase, and monitor failures. The
 If Stripe is unavailable or a payment is in progress, the slot remains held
 until reconciliation succeeds; never manually release it without confirming
 the Stripe session cannot accept or complete a payment.
+
+## Auto-complete pending confirmations
+
+`/api/cron/auto-complete-confirmations` sweeps `bookings` in
+`pending_confirmation` that have sat for more than 72h since `marked_done_at`
+and are not `auto_completed`. It only auto-completes when there is NO open
+dispute (an open dispute leaves the booking `pending_confirmation` for manual
+review) and, for each job, sets `status=completed`, `auto_completed=true`,
+`completed_at=now()`, ensures a gated `provider_payouts` row (`on_hold` when a
+dispute exists, otherwise `pending_clearance`) and syncs `bookings.payout_status`
+via the existing `sync_booking_payout_state` helper. The underlying RPC is
+`public.auto_complete_pending_confirmations()`, whose return columns are
+`(out_booking_id, out_code)`; callers treat the result as a row count only, so
+the column names are not part of the contract. The function is idempotent
+(`on conflict (booking_id)` and re-checking `auto_completed`) and capped at 200
+rows per run.
+
+Authenticate with the same `BOOKING_CRON_SECRET` used for the hold cleanup
+(any `CRON_SECRET` of at least 32 characters also works as a fallback). Store
+the value in Supabase Vault as `life_market_booking_cron_secret` (or set
+`CRON_SECRET` in the server environment) and add a once-per-minute job:
+
+```sql
+select cron.schedule('life-market-auto-complete-confirmations', '* * * * *', $job$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'life_market_app_url') || '/api/cron/auto-complete-confirmations',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'life_market_booking_cron_secret')
+    ),
+    body := '{}'::jsonb
+  );
+$job$);
+```
+
+Both cron jobs require the same Vault secret and app URL; run them together so
+hold expiry and auto-confirmation stay within one minute. The helper functions
+(`has_open_dispute`, `provider_payout_ready`, `sync_booking_payout_state`) and
+the RPC are defined in `phase_ag_completion_payouts.sql`; migration
+`20261223000100_align_auto_complete_pending_confirmations.sql` re-asserts the RPC
+with a stable `(out_booking_id, out_code)` signature idempotently so re-applying
+cannot raise 42P13.
