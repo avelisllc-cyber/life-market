@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import {
   calculateCheckoutAmounts,
@@ -1779,7 +1780,6 @@ export default function HomePage() {
   const accountUserEmailRef = useRef<string | undefined>(undefined);
   const accountProIdsRef = useRef<string[]>([]);
   const conflictNoticeCodeRef = useRef<string | null>(null);
-  const proDashboardSignatureRef = useRef<string | null>(null);
   const verifiedResolvedCodesRef = useRef(new Set<string>());
   const [addressLabel, setAddressLabel] = useState("");
   const [addressStreet, setAddressStreet] = useState("");
@@ -1833,7 +1833,7 @@ export default function HomePage() {
   const [checkoutWarning, setCheckoutWarning] = useState("");
   const checkoutInFlightRef = useRef(false);
   const pendingCheckoutRef = useRef<LocalBooking | null>(null);
-  const completionInFlightRef = useRef(false);
+  const [completionInFlight, setCompletionInFlight] = useState(false);
   const [providerPayouts, setProviderPayouts] = useState<Array<{
     id: string;
     booking_id: string;
@@ -3831,7 +3831,7 @@ export default function HomePage() {
   }
 
   async function confirmProCompletion(code: string) {
-    if (completionInFlightRef.current) return;
+    if (completionInFlight) return;
     const booking = bookings.find((item) => item.code === code);
     if (!booking) return;
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -3841,7 +3841,7 @@ export default function HomePage() {
       completeBooking(code);
       return;
     }
-    completionInFlightRef.current = true;
+    setCompletionInFlight(true);
     try {
       const token = (await getSupabaseClient()?.auth.getSession())?.data.session?.access_token;
       if (!token) {
@@ -3890,7 +3890,7 @@ export default function HomePage() {
     } catch {
       setStatusMsg("Could not confirm job completion.");
     } finally {
-      completionInFlightRef.current = false;
+      setCompletionInFlight(false);
     }
   }
 
@@ -3899,7 +3899,7 @@ export default function HomePage() {
     rating?: number,
     comment?: string,
   ) {
-    if (completionInFlightRef.current) return;
+    if (completionInFlight) return;
     const booking = bookings.find((item) => item.code === code);
     if (!booking) return;
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -3909,7 +3909,7 @@ export default function HomePage() {
       saveReview(code);
       return;
     }
-    completionInFlightRef.current = true;
+    setCompletionInFlight(true);
     try {
       const token = (await getSupabaseClient()?.auth.getSession())?.data.session?.access_token;
       if (!token) {
@@ -4023,7 +4023,7 @@ export default function HomePage() {
     } catch {
       setStatusMsg("Could not confirm job completion.");
     } finally {
-      completionInFlightRef.current = false;
+      setCompletionInFlight(false);
     }
   }
 
@@ -5147,20 +5147,6 @@ export default function HomePage() {
             // Single ordered list: active/confirmed first, then completed/cancelled
             // rendered inline right below them (not in a separate bottom section).
             const jobList = [...activeBookings, ...historyBookings];
-            const dashboardSignature = `${accountPro?.id ?? "none"}|${bookingsMode}|${bookings.length}|${proProviderBookings.length}|${dashboardBookings.length}`;
-            if (typeof console !== "undefined" && dashboardSignature !== proDashboardSignatureRef.current) {
-              proDashboardSignatureRef.current = dashboardSignature;
-              console.debug("[pro-dashboard]", {
-                accountProId: accountPro?.id ?? null,
-                bookingsMode,
-                totalBookings: bookings.length,
-                providerBookingsLoaded: proProviderBookings.length,
-                providerIdsInBookings: Array.from(
-                  new Set(bookings.map((b) => b.providerId)),
-                ),
-                dashboardBookingsCount: dashboardBookings.length,
-              });
-            }
             const jobCodeKey = (booking: LocalBooking): string =>
               booking.id || booking.code || "";
             const isJobExpanded = (booking: LocalBooking): boolean =>
@@ -5608,12 +5594,12 @@ onClick={async () => {
                         "Open a case within 72 hours of the completed or scheduled appointment. Only one open case is allowed per booking. The opposing party has 48 hours to submit evidence or a defense. Decisions consider platform records, timestamped photos, and written extra-scope approvals.",
                       )}
                     </p>
-                    <a
+                    <Link
                       href="/disputes"
                       className="mt-3 inline-block rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-900"
                     >
                       {known("Open Dispute / Dispute Center")}
-                    </a>
+                    </Link>
                   </div>
                 </section>
 
@@ -5802,11 +5788,11 @@ onClick={async () => {
                           {booking.status === "Confirmed" && !booking.proCompletedAt && (
                             <button
                               type="button"
-                              disabled={completionInFlightRef.current}
+                              disabled={completionInFlight}
                               onClick={() => confirmProCompletion(booking.code)}
                               className="mt-3 w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2.5 text-sm font-bold text-emerald-800 disabled:opacity-60"
                             >
-                              {completionInFlightRef.current
+                              {completionInFlight
                                 ? t("Confirming job completion...")
                                 : t("Mark Job Done")}
                             </button>
@@ -6150,12 +6136,12 @@ onClick={async () => {
                         )}
                       </p>
                       <div className="mt-4 space-y-2">
-                        <a
+                        <Link
                           href="/disputes?role=pro"
                           className="block w-full rounded-xl border border-amber-300 bg-amber-50 py-2.5 text-center text-sm font-bold text-amber-900"
                         >
                           {t("Open Dispute / Dispute Center")}
-                        </a>
+                        </Link>
                         <p className="text-xs text-slate-500">
                           {t("Email support@avelisllc.com")}
                         </p>
@@ -7802,12 +7788,12 @@ onClick={async () => {
                   <p className="mt-1 text-sm text-slate-500">
                     {t("Your confirmed and pending requests will appear here.")}
                   </p>
-                  <a
+                  <Link
                     href="/disputes"
                     className="mt-4 inline-block rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-900"
                   >
                     {t("Disputes")}
-                  </a>
+                  </Link>
                 </div>
               ) : (
                 <div className="space-y-6">
@@ -8085,13 +8071,13 @@ onClick={async () => {
                         )}
                         <button
                           type="button"
-                          disabled={completionInFlightRef.current}
+                          disabled={completionInFlight}
                           onClick={() =>
                             confirmCustomerCompletion(booking.code)
                           }
                           className="mt-2 w-full rounded-lg bg-amber-600 py-2 text-xs font-bold text-white disabled:opacity-50"
                         >
-                          {completionInFlightRef.current
+                          {completionInFlight
                             ? t("Confirming job completion...")
                             : t("Confirm Completion")}
                         </button>
@@ -8127,7 +8113,7 @@ onClick={async () => {
                             <button
                               key={rating}
                               type="button"
-                              disabled={completionInFlightRef.current}
+                              disabled={completionInFlight}
                               onClick={() =>
                                 setReviewDrafts((current) => ({
                                   ...current,
@@ -8181,7 +8167,7 @@ onClick={async () => {
                         <button
                           type="button"
                           disabled={
-                            completionInFlightRef.current ||
+                            completionInFlight ||
                             !reviewDrafts[booking.code]?.comment.trim()
                           }
                           onClick={() =>
@@ -8193,7 +8179,7 @@ onClick={async () => {
                           }
                           className="mt-2 w-full rounded-lg bg-amber-600 py-2 text-xs font-bold text-white disabled:opacity-50"
                         >
-                          {completionInFlightRef.current
+                          {completionInFlight
                             ? t("Submitting review...")
                             : t("Submit Review")}
                         </button>
