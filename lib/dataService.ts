@@ -1128,6 +1128,13 @@ export function subscribeToBookingMessages(
   let channel: RealtimeChannel | null = null;
   let generation = 0;
   let disposed = false;
+  let reconnectAttempts = 0;
+  let reconnectTimer: number | null = null;
+
+  const isDev = typeof process !== "undefined" && process.env.NODE_ENV !== "production";
+  const log = (...args: unknown[]) => {
+    if (isDev) console.info("[live-messages]", ...args);
+  };
 
   function removeChannel() {
     const previousChannel = channel;
@@ -1135,7 +1142,32 @@ export function subscribeToBookingMessages(
     if (previousChannel) void client.removeChannel(previousChannel);
   }
 
-  function connect(session: Session | null) {
+  function logAuthState(reason: string): void {
+    if (!isDev) return;
+    void client.auth.getSession().then(({ data }) => {
+      const user = data.session?.user;
+      log("close", reason, {
+        hasSession: Boolean(data.session),
+        hasUser: Boolean(user),
+        userId: user?.id,
+        authState: user ? "signed-in" : "signed-out",
+      });
+    });
+  }
+
+  function clearReconnectTimer() {
+    if (reconnectTimer !== null) {
+      window.clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  }
+
+  function reportPersistentError(): void {
+    clearReconnectTimer();
+    onError("Live messaging is still unavailable. Messages remain saved on this device.");
+  }
+
+  function connect(session: Session | null, attempt = 0): void {
     const currentGeneration = ++generation;
     removeChannel();
     if (!session || disposed) return;
@@ -1183,28 +1215,93 @@ export function subscribeToBookingMessages(
       )
       .subscribe((status, error) => {
         if (disposed || currentGeneration !== generation) return;
+
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          onError(error?.message ?? 'The live message connection was interrupted.');
+          log("channel-error", {
+            status,
+            code: (error as { code?: string } | null)?.code,
+            message: error?.message,
+            attempt: reconnectAttempts,
+          });
+          // Only surface as a banner after we exhaust backoff; transient drops recover internally.
+          scheduleReconnect(session, attempt + 1, error);
+          return;
         }
+
+        if (status === 'CLOSED') {
+          log("channel-closed", { attempt: reconnectAttempts });
+          scheduleReconnect(session, attempt + 1);
+          return;
+        }
+
+        // CHANNEL_SYNCED / subscribed: healthy, reset backoff.
+        reconnectAttempts = 0;
+        log("subscribed", { attempt: reconnectAttempts });
       });
   }
 
-  const { data: authData } = supabase.auth.onAuthStateChange((event, session) => {
+  function scheduleReconnect(
+    session: Session | null,
+    attempt: number,
+    error?: { message?: string } | null
+  ): void {
+    if (disposed) return;
+    if (reconnectTimer !== null) return;
+    if (attempt > 8) {
+      logAuthState("reconnect-exhausted");
+      reportPersistentError();
+      return;
+    }
+
+    const delay = Math.min(30000, 1000 * 2 ** (attempt - 1)) * (0.5 + Math.random() * 0.5);
+    log("scheduling-reconnect", { attempt, delayMs: Math.round(delay), error: error?.message });
+    reconnectTimer = window.setTimeout(() => {
+      reconnectTimer = null;
+      // Refresh the auth token before reconnecting so an expired token can't cause repeated 1006s.
+      void client.auth.refreshSession().then(({ data, error: refreshError }) => {
+        if (disposed) return;
+        if (refreshError) {
+          log("refresh-session-error", refreshError.message);
+          // Fall back to the existing session; if there is none, we can't reconnect.
+          if (data.session) connect(data.session, attempt);
+          else scheduleReconnect(null, attempt + 1);
+          return;
+        }
+        connect(data.session ?? session, attempt);
+      });
+    }, delay);
+  }
+
+  const { data: authData } = client.auth.onAuthStateChange((event, session) => {
     if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-      window.setTimeout(() => connect(session), 0);
+      if (disposed) return;
+      window.setTimeout(() => {
+        if (disposed) return;
+        if (event === 'SIGNED_OUT') {
+          clearReconnectTimer();
+          reconnectAttempts = 0;
+          removeChannel();
+          return;
+        }
+        // On sign-in / auth change, reset backoff and reconnect immediately.
+        reconnectAttempts = 0;
+        clearReconnectTimer();
+        connect(session, 0);
+      }, 0);
     }
   });
-  void supabase.auth.getSession().then(({ data, error }) => {
+  void client.auth.getSession().then(({ data, error }) => {
     if (error) {
       onError(`Could not check your live message session: ${error.message}`);
       return;
     }
-    connect(data.session);
+    if (!disposed) connect(data.session, 0);
   });
 
   return () => {
     disposed = true;
     generation += 1;
+    clearReconnectTimer();
     authData.subscription.unsubscribe();
     removeChannel();
   };

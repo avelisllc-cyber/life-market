@@ -201,19 +201,10 @@ const CATEGORIES: CategoryInfo[] = [
 // Unsplash photos: Kelly Mora (6D2WkY2kDhw), charlesdeluvio (6rNTDKruMWU),
 // Theme Photos (Klby0nxseY8), and Harrison Chang (YSWo1WzIlVg).
 const PROJECT_PHOTOS: ReadonlyArray<{ categoryId: CategoryId; src: string }> = [
-  { categoryId: "home-cleaning", src: "/project-cleaning.webp" },
-  { categoryId: "plumbing", src: "/project-plumbing.webp" },
-  { categoryId: "handyman-tv", src: "/project-handyman.webp" },
+  { categoryId: "home-cleaning", src: "/home-cleaning.jpg" },
+  { categoryId: "plumbing", src: "/plumbing.jpg" },
+  { categoryId: "handyman-tv", src: "/tv-mounting.jpg" },
 ];
-
-const CATEGORY_VISUALS: Record<CategoryId, string> = {
-  "home-cleaning": "bg-emerald-100 text-emerald-800 ring-emerald-200",
-  hvac: "bg-cyan-100 text-cyan-800 ring-cyan-200",
-  plumbing: "bg-blue-100 text-blue-800 ring-blue-200",
-  electrical: "bg-amber-100 text-amber-800 ring-amber-200",
-  "handyman-tv": "bg-orange-100 text-orange-800 ring-orange-200",
-  "junk-yard": "bg-lime-100 text-green-800 ring-lime-200",
-};
 
 const CATEGORY_GLYPHS: Record<CategoryId, string> = {
   "home-cleaning":
@@ -229,16 +220,30 @@ const CATEGORY_GLYPHS: Record<CategoryId, string> = {
     "M4 9h14M8 9V6h6v3M6 9l1 16a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2l.5-8M10 13v10M14 13v6M20 24c-1-5 1-9 7-11 1 5-1 9-7 11ZM19 27c1-3 3-6 6-9",
 };
 
+const CATEGORY_GRADIENTS: Record<CategoryId, string> = {
+  "home-cleaning":
+    "bg-gradient-to-br from-emerald-400 via-green-500 to-teal-600",
+  hvac: "bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600",
+  plumbing: "bg-gradient-to-br from-violet-400 via-purple-600 to-indigo-700",
+  electrical:
+    "bg-gradient-to-br from-amber-300 via-amber-500 to-orange-600",
+  "handyman-tv":
+    "bg-gradient-to-br from-rose-400 via-pink-500 to-rose-600",
+  "junk-yard":
+    "bg-gradient-to-br from-teal-400 via-cyan-500 to-emerald-600",
+};
+
 function CategoryGlyph({ categoryId }: { categoryId: CategoryId }) {
   return (
     <span
-      className={`inline-flex h-16 w-16 items-center justify-center rounded-2xl ring-1 ring-inset ${CATEGORY_VISUALS[categoryId]}`}
+      aria-hidden="true"
+      className={`inline-flex h-16 w-16 shrink-0 items-center justify-center rounded-[22px] shadow-[0_6px_16px_-6px_rgba(15,23,42,0.35)] ring-1 ring-inset ring-white/60 ${CATEGORY_GRADIENTS[categoryId]}`}
     >
       <svg
         viewBox="0 0 32 32"
         fill="none"
         aria-hidden="true"
-        className="h-9 w-9"
+        className="h-9 w-9 text-white drop-shadow-[0_1px_1px_rgba(15,23,42,0.25)]"
       >
         <path
           d={CATEGORY_GLYPHS[categoryId]}
@@ -1819,6 +1824,7 @@ export default function HomePage() {
   const [customerName, setCustomerName] = useState("California Customer");
   const [customerEmail, setCustomerEmail] = useState("customer@example.com");
   const [statusMsg, setStatusMsg] = useState("");
+  const [messagingStatusMsg, setMessagingStatusMsg] = useState("");
   const [inAppMessage, setInAppMessage] = useState("");
   const [bookingDraftAttachments, setBookingDraftAttachments] = useState<
     ImageAttachment[]
@@ -2569,6 +2575,19 @@ export default function HomePage() {
     };
   }, [accountUserId]);
 
+  // Live messaging is only worth subscribing when there is an authenticated
+  // account with at least one conversation to receive messages. Otherwise the
+  // socket would open/close for nothing and surface a banner on the homepage.
+  const liveMessagingSessionKey = bookings.some((booking) =>
+    Boolean(booking.customerId || booking.customerEmail),
+  )
+    ? bookings
+        .filter((booking) => Boolean(booking.customerId || booking.customerEmail))
+        .map((booking) => booking.code)
+        .sort()
+        .join("|")
+    : "";
+
   useEffect(
     () =>
       subscribeToBookingMessages(
@@ -2592,12 +2611,12 @@ export default function HomePage() {
           writeLocalBookings(next);
         },
         (error) => {
-          setStatusMsg(
+          setMessagingStatusMsg(
             `Live messaging is unavailable. Messages remain saved on this device. ${error}`,
           );
         },
       ),
-    [],
+    [accountUserId, liveMessagingSessionKey],
   );
 
   useEffect(() => {
@@ -6156,109 +6175,83 @@ onClick={async () => {
       ) : (
         <main className="mx-auto w-full max-w-7xl space-y-10 px-4 py-8 sm:px-6">
           {/* Main customer landing hero */}
-          <section className="relative isolate overflow-hidden rounded-[2rem] border border-emerald-950/10 bg-[linear-gradient(118deg,#102f2c_0%,#115e59_54%,#174b48_100%)] p-6 text-white shadow-[0_24px_70px_-38px_rgba(15,76,67,0.65)] sm:p-9 lg:p-11">
-            {/* Photo by Franco Debartolo, free to use under the Unsplash License: https://unsplash.com/photos/S5VtKjf4tcM */}
+          <section className="relative isolate overflow-hidden rounded-[32px] min-h-[520px] md:min-h-[580px]">
             <Image
-              src="/hero-home.webp"
+              src="/hero-la-pro.jpg"
               alt=""
               fill
-              preload
               sizes="(max-width: 1280px) 100vw, 1280px"
-              className="pointer-events-none object-cover object-center"
+              className="absolute inset-0 h-full w-full object-cover object-[76%_center] pointer-events-none"
+              priority
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[linear-gradient(105deg,rgba(5,35,32,0.97)_0%,rgba(7,53,47,0.93)_55%,rgba(9,53,45,0.82)_100%)] lg:bg-[linear-gradient(105deg,rgba(5,35,32,0.97)_0%,rgba(7,53,47,0.94)_48%,rgba(7,53,47,0.86)_65%,rgba(9,53,45,0.48)_100%)]"
+              className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#ffffff_0%,#ffffff_32%,rgba(255,255,255,0.95)_45%,rgba(255,255,255,0)_52%)]"
             />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -right-20 -top-32 h-96 w-96 rounded-full bg-emerald-300/20 blur-3xl"
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute -bottom-48 left-1/3 h-80 w-80 rounded-full bg-amber-100/10 blur-3xl"
-            />
-            <div className="relative z-10 grid items-start gap-8 lg:grid-cols-[1fr_auto]">
-              <div className="max-w-3xl">
-                <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.17em] text-emerald-100 shadow-sm backdrop-blur sm:text-[11px]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_10px_rgba(110,231,183,0.8)]" />
-                  {t("California's trusted home services marketplace")}
+            <div className="relative z-10 flex min-h-[520px] md:min-h-[580px] items-center px-6 py-8 sm:px-9 lg:px-12">
+              <div className="max-w-2xl">
+                <p className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-sm font-semibold tracking-normal text-slate-700 shadow-sm backdrop-blur sm:text-base">
+                  <span className="text-amber-500">★</span>
+                  <span>Trusted Local Home Services in Los Angeles</span>
                 </p>
-                <h1 className="font-heading mt-4 max-w-2xl text-3xl font-extrabold leading-[1.08] tracking-[-0.045em] text-white sm:text-4xl lg:text-[3.4rem]">
-                  {t("Better Home Care")}
-                  <span className="block text-emerald-200">
-                    {t("Starts With The Right Pro.")}
-                  </span>
+                <h1 className="mt-4 max-w-2xl text-3xl font-extrabold leading-[1.08] tracking-[-0.04em] text-slate-900 capitalize sm:text-4xl lg:text-[3.2rem]">
+                  Find The Right Pro For Your Home In Minutes
                 </h1>
-                <p className="mt-4 max-w-2xl text-sm leading-6 text-emerald-50/85 sm:text-base sm:leading-7 lg:max-w-3xl">
-                  {t(
-                    "Compare verified local pros, clear upfront pricing, and protected bookings — all in one place.",
-                  )}
+                <p className="mt-5 max-w-2xl text-sm leading-7 text-slate-600 sm:text-base sm:leading-7 md:max-w-3xl">
+                  Compare Verified Local Pros, Clear Upfront Pricing, And
+                  Protected Bookings.
                 </p>
-                <div className="mt-6 flex flex-wrap gap-2">
-                  {[
-                    { label: "CSLB Verified", icon: "shield" },
-                    { label: "Payment Protected", icon: "lock" },
-                    { label: "Local California Pros", icon: "pin" },
-                  ].map((item) => (
-                    <span
-                      key={item.label}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.08] px-3 py-1.5 text-[11px] font-semibold text-white/90 backdrop-blur"
-                    >
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        aria-hidden="true"
-                        className="h-3.5 w-3.5 text-emerald-200"
-                      >
-                        {item.icon === "shield" ? (
-                          <path
-                            d="M8 1.5 13 3.5v3.8c0 3-1.9 5.3-5 7.2-3.1-1.9-5-4.2-5-7.2V3.5l5-2Z"
-                            stroke="currentColor"
-                            strokeWidth="1.4"
-                            strokeLinejoin="round"
-                          />
-                        ) : item.icon === "lock" ? (
-                          <>
-                            <rect
-                              x="3"
-                              y="7"
-                              width="10"
-                              height="7"
-                              rx="1.5"
-                              stroke="currentColor"
-                              strokeWidth="1.4"
-                            />
-                            <path
-                              d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"
-                              stroke="currentColor"
-                              strokeWidth="1.4"
-                            />
-                          </>
-                        ) : (
-                          <>
-                            <path
-                              d="M13 6.5c0 3.5-5 8-5 8s-5-4.5-5-8a5 5 0 1 1 10 0Z"
-                              stroke="currentColor"
-                              strokeWidth="1.4"
-                            />
-                            <circle
-                              cx="8"
-                              cy="6.5"
-                              r="1.5"
-                              stroke="currentColor"
-                              strokeWidth="1.3"
-                            />
-                          </>
-                        )}
-                      </svg>
-                      {known(item.label)}
-                    </span>
-                  ))}
+                <form
+                  onSubmit={applyServiceSearch}
+                  className="mt-6 flex flex-col sm:flex-row gap-3 max-w-lg"
+                >
+                  <input
+                    id="hero-search-zip"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    aria-required="true"
+                    aria-label={t("Los Angeles ZIP code")}
+                    aria-invalid={Boolean(searchNotice)}
+                    value={searchDraftZip}
+                    onChange={(event) => {
+                      setSearchDraftZip(event.target.value);
+                      if (event.target.value) setSearchDraftArea("");
+                      setSearchNotice("");
+                    }}
+                    placeholder="Enter your ZIP code (e.g., 90001)"
+                    className="h-11 flex-1 min-w-0 rounded-xl border border-slate-300 bg-white/90 px-4 text-sm font-normal outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  />
+                  <button
+                    type="submit"
+                    className="shrink-0 h-11 rounded-xl bg-emerald-500 px-5 text-sm font-semibold text-white transition-colors hover:bg-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                  >
+                    Find Services
+                  </button>
+                </form>
+                {searchNotice && (
+                  <p
+                    id="hero-search-notice"
+                    role="alert"
+                    className="mt-3 rounded-xl bg-amber-50 p-3 text-sm font-medium text-amber-900"
+                  >
+                    {displayNotice(searchNotice)}
+                  </p>
+                )}
+                <div className="mt-8 flex flex-wrap items-center gap-x-5 text-sm leading-6 text-slate-600">
+                  <span>
+                    <span className="mr-1.5 text-emerald-600">✓</span>
+                    Verified Reviews
+                  </span>
+                  <span>
+                    <span className="mr-1.5 text-emerald-600">✓</span>
+                    $1M Guarantee
+                  </span>
+                  <span>
+                    <span className="mr-1.5 text-emerald-600">✓</span>
+                    Fair Pricing
+                  </span>
                 </div>
-              </div>
-              <div className="hidden shrink-0 rounded-2xl border border-white/15 bg-white/[0.08] p-3 backdrop-blur-md lg:block">
-                <SupabaseAccount compact />
               </div>
             </div>
           </section>
@@ -6266,6 +6259,15 @@ onClick={async () => {
           {statusMsg && (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
               {displayNotice(statusMsg)}
+            </div>
+          )}
+
+          {messagingStatusMsg && liveMessagingSessionKey && (
+            <div
+              role="status"
+              className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+            >
+              {displayNotice(messagingStatusMsg)}
             </div>
           )}
 
@@ -6318,7 +6320,7 @@ onClick={async () => {
                     type="button"
                     onClick={() => openCategorySearch(category.id)}
                     aria-pressed={isActive}
-                    className={`flex flex-col items-center rounded-2xl border bg-white p-4 text-center shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-emerald-400 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 motion-reduce:transform-none motion-reduce:transition-none ${isActive ? "border-emerald-600 ring-2 ring-emerald-300" : "border-slate-200"}`}
+                    className={`flex flex-col items-center rounded-2xl border bg-slate-50/90 p-4 text-center shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-100/90 hover:border-slate-300 hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 motion-reduce:transform-none motion-reduce:transition-none ${isActive ? "border-emerald-600 ring-2 ring-emerald-300" : "border-slate-200/80"}`}
                   >
                     <CategoryGlyph categoryId={category.id} />
                     <span className="mt-3 block text-sm font-bold leading-snug text-slate-900">
@@ -6327,10 +6329,21 @@ onClick={async () => {
                     <span className="mt-1 block text-xs leading-snug text-slate-700">
                       {known(category.subtitle)}
                     </span>
-                    <span className="mt-auto block pt-3 text-xs font-bold text-slate-800">
-                      {t("from")} {fmtBasePrice(category.startingPrice)}
+                    <span className="mt-auto flex flex-wrap items-baseline gap-1 pt-3">
+                      <span className="text-sm font-semibold text-emerald-500/90">
+                        {t("from")}
+                      </span>
+                      <span className="text-base font-semibold text-emerald-500 sm:text-lg">
+                        {fmtBasePrice(category.startingPrice)}
+                      </span>
                     </span>
-                    <span className="mt-1 block text-xs text-slate-700">
+                    <span
+                      className={`mt-1 block text-xs ${
+                        proCount === 0
+                          ? "text-slate-400"
+                          : "text-slate-700"
+                      }`}
+                    >
                       {t(
                         proCount === 1
                           ? "{count} pro available"
@@ -6696,7 +6709,7 @@ onClick={async () => {
             <h2 className="text-2xl font-bold tracking-tight">
               {t("Explore Home Project")}
             </h2>
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 md:grid-cols-3 items-stretch gap-4">
               {PROJECT_PHOTOS.map(({ categoryId, src }) => {
                 const category = categoryById(categoryId);
                 return (
@@ -6704,23 +6717,22 @@ onClick={async () => {
                     key={categoryId}
                     type="button"
                     onClick={() => openCategorySearch(categoryId, true)}
-                    className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-sm transition hover:border-emerald-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                    className="flex min-h-[300px] flex-col items-stretch overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-sm transition hover:border-emerald-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 md:min-h-[340px]"
                   >
-                    <span className="relative flex aspect-[3/2] items-center justify-center overflow-hidden bg-emerald-50">
-                      <CategoryGlyph categoryId={categoryId} />
+                    <span className="relative h-56 w-full shrink-0 overflow-hidden bg-emerald-50 md:h-64">
                       <Image
                         src={src}
                         alt=""
                         fill
                         sizes="(max-width: 640px) 100vw, (max-width: 1280px) 33vw, 410px"
-                        className="object-cover"
+                        className="h-full w-full object-cover object-top"
                         onError={(event) => {
                           console.warn(`Could not load project image: ${src}`);
                           event.currentTarget.hidden = true;
                         }}
                       />
                     </span>
-                    <span className="block p-4">
+                    <span className="mt-auto flex flex-col p-4">
                       <span className="block font-bold text-slate-900">
                         {known(category.name)}
                       </span>

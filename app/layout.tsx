@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense } from "react";
 import AdminAwareShell from "./admin-aware-shell";
@@ -23,6 +23,14 @@ export const metadata: Metadata = {
   title: "Life Market — California Local Home Services",
   description:
     "Verified California home service pros by ZIP code: cleaning, HVAC, plumbing, electrical & EV charger, handyman and junk removal — with transparent fees and CSLB license badges.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: true,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
