@@ -221,34 +221,31 @@ const CATEGORY_GLYPHS: Record<CategoryId, string> = {
 };
 
 const CATEGORY_GRADIENTS: Record<CategoryId, string> = {
-  "home-cleaning":
-    "bg-gradient-to-br from-emerald-400 via-green-500 to-teal-600",
-  hvac: "bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-600",
-  plumbing: "bg-gradient-to-br from-violet-400 via-purple-600 to-indigo-700",
-  electrical:
-    "bg-gradient-to-br from-amber-300 via-amber-500 to-orange-600",
-  "handyman-tv":
-    "bg-gradient-to-br from-rose-400 via-pink-500 to-rose-600",
-  "junk-yard":
-    "bg-gradient-to-br from-teal-400 via-cyan-500 to-emerald-600",
+  "home-cleaning": "bg-teal-600",
+  hvac: "bg-sky-600",
+  plumbing: "bg-indigo-600",
+  electrical: "bg-amber-500",
+  "handyman-tv": "bg-slate-700",
+  "junk-yard": "bg-emerald-600",
 };
 
 function CategoryGlyph({ categoryId }: { categoryId: CategoryId }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex h-16 w-16 shrink-0 items-center justify-center rounded-[22px] shadow-[0_6px_16px_-6px_rgba(15,23,42,0.35)] ring-1 ring-inset ring-white/60 ${CATEGORY_GRADIENTS[categoryId]}`}
+      className={`inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl shadow-sm ${CATEGORY_GRADIENTS[categoryId]}`}
     >
       <svg
         viewBox="0 0 32 32"
         fill="none"
         aria-hidden="true"
-        className="h-9 w-9 text-white drop-shadow-[0_1px_1px_rgba(15,23,42,0.25)]"
+        className="h-7 w-7 opacity-100 text-white"
+        strokeWidth={2}
       >
         <path
           d={CATEGORY_GLYPHS[categoryId]}
           stroke="currentColor"
-          strokeWidth="1.6"
+          strokeWidth={2}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -6186,20 +6183,20 @@ onClick={async () => {
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#ffffff_0%,#ffffff_32%,rgba(255,255,255,0.95)_45%,rgba(255,255,255,0)_52%)]"
+              className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.96)_0%,rgba(255,255,255,0.94)_28%,rgba(255,255,255,0.86)_44%,rgba(255,255,255,0.62)_52%,rgba(255,255,255,0)_62%)]"
             />
             <div className="relative z-10 flex min-h-[520px] md:min-h-[580px] items-center px-6 py-8 sm:px-9 lg:px-12">
-              <div className="max-w-2xl">
+              <div className="max-w-xl">
                 <p className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-sm font-semibold tracking-normal text-slate-700 shadow-sm backdrop-blur sm:text-base">
                   <span className="text-amber-500">★</span>
                   <span>Trusted Local Home Services in Los Angeles</span>
                 </p>
-                <h1 className="mt-4 max-w-2xl text-3xl font-extrabold leading-[1.08] tracking-[-0.04em] text-slate-900 capitalize sm:text-4xl lg:text-[3.2rem]">
-                  Find The Right Pro For Your Home In Minutes
+                <h1 className="mt-4 max-w-xl text-3xl font-extrabold leading-[1.08] tracking-[-0.04em] text-slate-900 sm:text-4xl lg:text-[3.2rem]">
+                  Find the right pro for your home in minutes
                 </h1>
-                <p className="mt-5 max-w-2xl text-sm leading-7 text-slate-600 sm:text-base sm:leading-7 md:max-w-3xl">
-                  Compare Verified Local Pros, Clear Upfront Pricing, And
-                  Protected Bookings.
+                <p className="mt-5 max-w-xl text-sm leading-7 text-slate-600 sm:text-base sm:leading-7 md:max-w-2xl">
+                  Compare verified local pros, clear upfront pricing, and
+                  protected bookings.
                 </p>
                 <form
                   onSubmit={applyServiceSearch}
@@ -6769,7 +6766,7 @@ onClick={async () => {
                     <path d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-6h6v6" />
                   </svg>
                   <Image
-                    src="/how-booking.webp"
+                    src="/how-booking.jpg"
                     alt=""
                     fill
                     sizes="(max-width: 1024px) 100vw, 360px"
