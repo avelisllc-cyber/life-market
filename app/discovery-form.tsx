@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { createDiscoveryLead, uploadLeadPhotos } from "@/lib/supabase/leads";
 import { isValidLosAngelesZip } from "@/lib/lifemarket/la-area";
 import { getLeadCopy } from "@/lib/lifemarket/lead-copy";
@@ -34,16 +34,15 @@ export default function DiscoveryForm({
   const [material, setMaterial] = useState("");
   const [stories, setStories] = useState("1");
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
-  const [previews, setPreviews] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const previews = useMemo(() => photoFiles.map((file) => URL.createObjectURL(file)), [photoFiles]);
+
   useEffect(() => {
-    const urls = photoFiles.map((file) => URL.createObjectURL(file));
-    setPreviews(urls);
-    return () => urls.forEach((url) => URL.revokeObjectURL(url));
-  }, [photoFiles]);
+    return () => previews.forEach((url) => URL.revokeObjectURL(url));
+  }, [previews]);
 
   function handleFilesChange(event: ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(event.target.files ?? []).filter((file) => file.type.startsWith("image/"));

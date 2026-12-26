@@ -45,10 +45,7 @@ export default function ProLeadsPanel({ providerId }: { providerId: string | nul
     const supabase = getSupabaseClient();
     if (!supabase || !providerId) return;
     // provider_wallets.provider_id is a UUID column; skip the query for non-UUID demo ids to avoid Postgres 22P02.
-    if (!UUID_RE.test(providerId)) {
-      setWallet(null);
-      return;
-    }
+    if (!UUID_RE.test(providerId)) return;
     const { data, error } = await supabase
       .from("provider_wallets")
       .select(WALLET_COLUMNS)
@@ -80,9 +77,11 @@ export default function ProLeadsPanel({ providerId }: { providerId: string | nul
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([loadWallet(), loadLeads()]).then(() => {
+    async function loadAll() {
+      await Promise.all([loadWallet(), loadLeads()]);
       if (!cancelled) setLoading(false);
-    });
+    }
+    void loadAll();
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => {
       cancelled = true;
@@ -110,12 +109,14 @@ export default function ProLeadsPanel({ providerId }: { providerId: string | nul
     return <p className="text-sm text-slate-500">{copy.loginToView}</p>;
   }
 
+  const visibleWallet = UUID_RE.test(providerId) && wallet?.provider_id === providerId ? wallet : null;
+
   return (
     <section aria-labelledby="pro-leads-title" className="space-y-4 rounded-3xl border border-violet-100 bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="pro-leads-title" className="text-lg font-bold text-slate-900">{copy.leadsTitle}</h2>
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-900">
-          {copy.walletLabel}: {wallet ? formatCredits(wallet.credit_balance_cents) : "—"}
+          {copy.walletLabel}: {visibleWallet ? formatCredits(visibleWallet.credit_balance_cents) : "—"}
         </div>
       </div>
       {notice && (
