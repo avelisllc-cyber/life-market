@@ -13,7 +13,7 @@ export default function ProCompliancePage() {
           Pro Independent Contractor &amp; Compliance Agreement
         </h1>
         <p className="mt-2 text-sm text-slate-500">
-          Life Market is a California home-services marketplace operated by Avelis LLC (“Avelis”).
+          Life Market is a Los Angeles home-services marketplace operated by Avelis LLC (“Avelis”).
           This agreement applies to Pros who create a listing or accept work through Life Market,
           initially serving eligible Los Angeles neighborhoods and ZIP codes.
           Formal legal counsel review is recommended prior to public launch.
