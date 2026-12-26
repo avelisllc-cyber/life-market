@@ -41,11 +41,10 @@ export async function reconcileCheckoutSession(
     return { ok: false, status: 409, error: 'Checkout does not match the booking.' };
   }
   if (booking.stripe_checkout_session_id !== session.id) {
-    // The session link may be missing/stale (e.g. the session was created by an
-    // older checkout attempt or the link update failed). The booking_id/code +
-    // amount + customer above are authoritative, so log it and proceed rather
-    // than blocking confirmation on a stale session id.
-    console.warn('Checkout session link mismatch; confirming by booking_id/code + amount:', session.id, booking.code, booking.stripe_checkout_session_id);
+    // Strict rejection: the stored checkout session must be the one being
+    // reconciled. A missing or stale link never confirms a booking.
+    console.error('Checkout session link mismatch; rejecting:', session.id, booking.code, booking.stripe_checkout_session_id);
+    return { ok: false, status: 409, error: 'Checkout session does not match the booking.' };
   }
   if (session.status === 'expired') {
     return { ok: false, status: 409, error: 'The checkout session has expired.' };

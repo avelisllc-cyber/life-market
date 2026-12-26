@@ -348,7 +348,8 @@ test('booking reserves the slot without creating a Stripe session and returns 40
   }
 });
 
-test('reconciliation confirms a booking even when the stored session link is stale/missing', async () => {
+test('reconciliation rejects a booking whose stored session link is stale or missing', async (t) => {
+  t.mock.method(console, 'error', () => {});
   const updates = [];
   globalThis.checkoutTestService = {
     auth: { getUser: async () => ({ data: { user: { id: 'customer-1' } }, error: null }) },
@@ -403,6 +404,7 @@ test('reconciliation confirms a booking even when the stored session link is sta
     metadata: { booking_id: 'booking-123', booking_code: 'LM-123' },
   };
   const result = await reconcileCheckoutSession(globalThis.checkoutTestService, session, 'customer-1');
-  assert.equal(result.ok, true, result.error);
-  assert.deepEqual(updates, [{ confirmed: true }]);
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.deepEqual(updates, []);
 });
