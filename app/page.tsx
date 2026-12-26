@@ -5097,16 +5097,12 @@ export default function HomePage() {
               </p>
               <h1 className="mt-1 text-2xl font-extrabold text-slate-900">
                 {accountPro?.business_name ??
-                  (isSupabaseConfigured
-                    ? t("Pro Dashboard")
-                    : "Gonzalez Home Cleaning LLC")}
+                  t("Pro Dashboard")}
               </h1>
               <p className="mt-1 text-sm text-slate-500">
                 {accountPro
                   ? `${accountPro.full_name} · ${accountPro.city} · ZIP ${accountPro.zip_code}`
-                  : isSupabaseConfigured
-                    ? ""
-                    : "Maria Gonzalez · Los Angeles · ZIP 90012"}
+                  : ""}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -5135,12 +5131,14 @@ export default function HomePage() {
                 </p>
               );
             }
-            const dashboardProvider =
-              accountPro ??
-              providers.find(
-                (provider) => provider.id === "sample-cleaning-1",
-              ) ??
-              SAMPLE_PROVIDERS[0];
+            const dashboardProvider = accountPro ?? null;
+            if (!dashboardProvider) {
+              return (
+                <p className="rounded-2xl bg-white p-5 text-sm text-slate-600">
+                  {t("No Pro profile is available yet.")}
+                </p>
+              );
+            }
             // Merge the general bookings state with any provider bookings loaded
             // directly by the fallback effect, so the dashboard always shows the
             // pro's jobs even if the general load was stale/customer-only.

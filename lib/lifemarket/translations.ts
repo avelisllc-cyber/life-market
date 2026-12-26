@@ -197,9 +197,9 @@ export const translations = [
     "此处尚无文字评价。",
   ],
   [
-    "© 2026 Life Market · California Local Home Services",
-    "© 2026 Life Market · Servicios locales para el hogar en California",
-    "© 2026 Life Market · 加州本地家庭服务",
+    "© 2026 Life Market · Los Angeles Local Home Services",
+    "© 2026 Life Market · Servicios locales para el hogar en Los Ángeles",
+    "© 2026 Life Market · 洛杉矶本地家庭服务",
   ],
   ["Menu", "Menú", "菜单"],
   ["Open menu", "Abrir menú", "打开菜单"],

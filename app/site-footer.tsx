@@ -8,7 +8,7 @@ export default function SiteFooter() {
   return (
     <footer className="mt-auto border-t border-slate-200 bg-white">
       <div className="mx-auto flex w-full min-w-0 max-w-7xl flex-col gap-4 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
-        <p className="min-w-0 break-words">{t('© 2026 Life Market · California Local Home Services')}</p>
+        <p className="min-w-0 break-words">{t('© 2026 Life Market · Los Angeles Local Home Services')}</p>
         <nav className="flex min-w-0 flex-wrap gap-x-5 gap-y-2 [overflow-wrap:anywhere]" aria-label={t('Legal Information')}>
           <Link className="hover:text-emerald-700" href="/terms">{t('Terms of Service')}</Link>
           <Link className="hover:text-emerald-700" href="/privacy">{t('Privacy & CCPA')}</Link>
