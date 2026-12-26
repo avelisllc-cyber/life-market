@@ -915,7 +915,7 @@ export default function ProAdminConsole() {
                       <label className="block text-sm font-semibold">{t("Business Bio")}<textarea rows={3} maxLength={500} value={form.bio} onChange={(event) => setForm({ ...form, bio: event.target.value })} placeholder={t('Briefly describe your experience and the services you provide.')} className="mt-1 w-full rounded-xl border px-3 py-2.5" /></label>
                       <div className="rounded-2xl border border-slate-200 p-4">
                         <h4 className="font-bold">{t("License & Trust Verification")}</h4>
-                        <p className="mt-2 text-xs leading-relaxed text-slate-600">Background check status: Not documented yet. Verification status is shown as reported.</p>
+                        <p className="mt-2 text-xs leading-relaxed text-slate-600">Background check pending — upload your consent or wait for review to start. Verification status is shown as reported.</p>
                         {['hvac','plumbing','electrical'].includes(form.category) && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{t("A CA CSLB license number is required for this category.")}</p>}
                         <label className="mt-3 block text-sm font-semibold">{t("CA CSLB License Number")}<input value={form.cslbLicenseNumber} onChange={(event) => setForm({ ...form, cslbLicenseNumber: event.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2.5" /></label>
                         <label className="mt-3 flex gap-3 rounded-xl border p-3 text-sm"><input type="checkbox" checked={form.insuranceVerified} onChange={(event) => setForm({ ...form, insuranceVerified: event.target.checked })} /> {t("I have active general liability insurance and can provide proof.")}</label>
@@ -949,7 +949,8 @@ export default function ProAdminConsole() {
                       <div>
                         <h3 className="text-lg font-bold">                        {t("Step 2 — Identity Verification")}</h3>
                         <p className="mt-1 text-sm text-slate-600">{t("Take a live selfie with your front camera (gallery uploads are not accepted for the selfie), then provide a government ID.")}</p>
-                        <p className="mt-2 text-xs text-slate-600">Background check status: Not documented yet. Verification status is shown as reported.</p>
+                        <p className="mt-2 text-xs text-slate-600">Background check pending — upload your consent or wait for review to start. Verification status is shown as reported.</p>
+                        <p className="mt-1 text-xs text-slate-500">{t("Desktop or no working camera? Use a phone with a front camera to take the live selfie.")}</p>
                         <p className="mt-1 text-xs font-semibold text-slate-700">Gold Pro is the highest badge tier. Maintaining required licenses and insurance is the Pro&apos;s responsibility.</p>
                       </div>
                       <label className="flex items-start gap-3 rounded-xl border p-3 text-sm">

@@ -35,7 +35,7 @@ test('notification controls and statuses are localized', () => {
   for (const [key, es, zh] of [
     ['Clear read', 'Borrar leídas', '清除已读'],
     ['No notifications', 'No hay notificaciones', '暂无通知'],
-    ['Read', 'Leída', '已读'],
+    ['Read', 'Leído', '已读'],
     ['Unread', 'Sin leer', '未读'],
     ['Back to account', 'Volver a la cuenta', '返回账户'],
     ['The related booking could not be found.', 'No se encontró la reserva relacionada.', '找不到相关预约。'],

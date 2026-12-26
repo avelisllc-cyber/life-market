@@ -113,6 +113,7 @@ import {
   LA_NEIGHBORHOODS,
   isValidLosAngelesZip,
   neighborhoodById,
+  neighborhoodForZip,
   providerMatchesLosAngelesArea,
 } from "@/lib/lifemarket/la-area";
 import SupabaseAccount from "./supabase-account";
@@ -305,7 +306,7 @@ interface Provider {
   portfolio?: PortfolioItem[];
 }
 
-// Sample storefronts across Los Angeles, Bay Area, San Diego and beyond.
+// Sample storefronts are limited to Los Angeles ZIP codes; non-LA samples are excluded.
 // base_price is the fixed price of the standard 2-hour visit (= hourly_rate × 2),
 // which keeps the card total aligned with the hourly pricing calculation below.
 const BASE_SAMPLE_PROVIDERS: Provider[] = [
@@ -563,7 +564,10 @@ const SAMPLE_PORTFOLIO: PortfolioItem[] = [
     "Detail-focused whole-home cleaning",
   ),
 ];
-const SAMPLE_PROVIDERS: Provider[] = BASE_SAMPLE_PROVIDERS.map((provider) => ({
+const SAMPLE_PROVIDERS: Provider[] = BASE_SAMPLE_PROVIDERS.filter(
+  (provider) =>
+    provider.city === "Los Angeles" && isValidLosAngelesZip(provider.zip_code),
+).map((provider) => ({
   ...provider,
   portfolio: SAMPLE_PORTFOLIO,
 }));
@@ -6532,6 +6536,28 @@ onClick={async () => {
                     <p className="mt-1 text-sm text-slate-500">
                       {t("Try another ZIP area or browse all services.")}
                     </p>
+                    {zipFilter && !activeArea && (() => {
+                      const nearby = neighborhoodForZip(zipFilter);
+                      if (!nearby) return null;
+                      return (
+                        <>
+                          <p className="mt-3 text-sm text-slate-500">
+                            {t("No Pros are listed in ZIP {zip} yet. Try the wider {place} area.", { zip: zipFilter, place: nearby.name })}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setZipFilter("");
+                              setAreaFilter(nearby.id);
+                              setSearchDraftArea(nearby.id);
+                            }}
+                            className="mt-4 rounded-full border border-emerald-300 bg-white px-5 py-2 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-50"
+                          >
+                            {t("Search {place} instead", { place: nearby.name })}
+                          </button>
+                        </>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => {
@@ -8845,7 +8871,7 @@ onClick={async () => {
                     <span>{fmtMoney(selectedQuote.platformFee)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>{t("CA Protection Fee (5% of labor)")}</span>
+                    <span>{t("Life Market Protection Fee (5% of labor)")}</span>
                     <span>{fmtMoney(selectedQuote.protectionFee)}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
@@ -8893,7 +8919,7 @@ onClick={async () => {
                   <p className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                     ✓{" "}
                     {t(
-                      "Under the $1,000 CSLB threshold — covered by Life Market’s CA protection fee, background-checked & insured pros.",
+                      "Under the $1,000 CSLB threshold — covered by Life Market’s protection fee, background-checked & insured pros.",
                     )}
                   </p>
                 )}

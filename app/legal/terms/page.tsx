@@ -49,7 +49,7 @@ export default function TermsPage() {
         <h2 className="text-lg font-bold text-slate-900">Bookings, prices, and custom quotes</h2>
         <p>
           Customers may book directly at the listed hourly or base price, with the selected service
-          duration, add-ons, and any disclosed platform or California protection fees shown in the
+          duration, add-ons, and any disclosed platform or Life Market protection fees shown in the
           booking breakdown. Before booking, customers may use in-app messages to clarify scope or
           request an optional custom quote. A message or estimate alone does not change the displayed
           total; use the amount and scope recorded in the booking confirmation. Do not start

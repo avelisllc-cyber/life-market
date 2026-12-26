@@ -41,7 +41,7 @@ function normalizeSavedPros(value: unknown): SavedPro[] {
       fullName: typeof pro.fullName === 'string' ? pro.fullName : 'Life Market Pro',
       businessName: typeof pro.businessName === 'string' ? pro.businessName : 'Saved Pro',
       category: typeof pro.category === 'string' ? pro.category : 'Home services',
-      city: typeof pro.city === 'string' ? pro.city : 'California',
+      city: typeof pro.city === 'string' ? pro.city : 'Los Angeles',
       zipCode: typeof pro.zipCode === 'string' ? pro.zipCode : '',
       basePrice: typeof pro.basePrice === 'number' && Number.isFinite(pro.basePrice)
         ? pro.basePrice
