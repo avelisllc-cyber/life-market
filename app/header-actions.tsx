@@ -56,7 +56,7 @@ function readSavedPros(): SavedProSummary[] {
 }
 
 const MENU_ACTIONS = [
-  { label: 'For Pros / Pro Dashboard', event: 'life-market:open-pro-dashboard' },
+  { label: 'Pro Dashboard', event: 'life-market:open-pro-dashboard' },
   { label: 'Become a Pro', event: 'life-market:open-pro-onboarding' },
 ] as const;
 
