@@ -4,7 +4,9 @@ import type { Language } from "@/lib/lifemarket/translations";
 
 export interface LeadCopy {
   discoveryTitle: string;
+  discoveryEyebrow: string;
   discoveryPrompt: string;
+  discoverySubtitle: string;
   openDiscovery: string;
   close: string;
   cancel: string;
@@ -54,7 +56,9 @@ export interface LeadCopy {
 
 const EN: LeadCopy = {
   discoveryTitle: "Discovery Form",
+  discoveryEyebrow: "Custom & Large Projects",
   discoveryPrompt: "Roof replacement or exterior painting? Share your project details.",
+  discoverySubtitle: "For multi-day, quote-based projects in Los Angeles.",
   openDiscovery: "Open discovery form",
   close: "Close",
   cancel: "Cancel",
@@ -119,7 +123,9 @@ const EN: LeadCopy = {
 
 const ES: LeadCopy = {
   discoveryTitle: "Formulario de evaluación",
+  discoveryEyebrow: "Proyectos personalizados y grandes",
   discoveryPrompt: "¿Reemplazo de techo o pintura exterior? Comparte los detalles de tu proyecto.",
+  discoverySubtitle: "Para proyectos de varios días con cotización en Los Ángeles.",
   openDiscovery: "Abrir formulario de evaluación",
   close: "Cerrar",
   cancel: "Cancelar",
@@ -184,7 +190,9 @@ const ES: LeadCopy = {
 
 const ZH: LeadCopy = {
   discoveryTitle: "需求勘察表",
+  discoveryEyebrow: "定制与大型项目",
   discoveryPrompt: "屋顶更换还是外墙喷漆？请告诉我们您的项目详情。",
+  discoverySubtitle: "适用于洛杉矶需多日施工、按报价执行的项目。",
   openDiscovery: "打开需求勘察表",
   close: "关闭",
   cancel: "取消",

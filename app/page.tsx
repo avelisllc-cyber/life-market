@@ -6449,16 +6449,49 @@ onClick={async () => {
             )}
           </section>
 
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-            <p className="text-sm text-slate-600">{getLeadCopy(language).discoveryPrompt}</p>
+          <section
+            aria-labelledby="custom-projects-title"
+            className="mb-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50 to-white p-4 shadow-sm"
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="relative flex w-28 h-28 md:w-32 md:h-32 shrink-0 rounded-2xl bg-[#f4eee2] border border-[#e6dfd1] flex items-center justify-center p-1 overflow-hidden"
+              >
+                <Image
+                  src="/custom-projects-icon.png"
+                  alt=""
+                  fill
+                  sizes="(min-width: 768px) 128px, 112px"
+                  className="w-full h-full object-contain scale-110 mix-blend-multiply"
+                />
+              </span>
+              <div className="min-w-0 space-y-1">
+                <span className="inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-emerald-800">
+                  {getLeadCopy(language).discoveryEyebrow}
+                </span>
+                <h2 id="custom-projects-title" className="text-sm font-bold text-slate-900">
+                  {getLeadCopy(language).discoveryPrompt}
+                </h2>
+                <p className="text-xs text-slate-600">{getLeadCopy(language).discoverySubtitle}</p>
+                <ul className="flex flex-wrap gap-1.5 pt-1" aria-label={getLeadCopy(language).discoveryEyebrow}>
+                  <li className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                    {getLeadCopy(language).categories["roof-replacement"]}
+                  </li>
+                  <li className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                    {getLeadCopy(language).categories["exterior-painting"]}
+                  </li>
+                </ul>
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => setDiscoveryOpen(true)}
-              className="rounded-full bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+              className="rounded-full bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
             >
               {getLeadCopy(language).openDiscovery}
             </button>
-          </div>
+          </section>
           {discoveryOpen && (
             <DiscoveryForm onClose={() => setDiscoveryOpen(false)} />
           )}
