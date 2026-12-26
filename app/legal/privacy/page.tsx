@@ -113,10 +113,29 @@ export default function PrivacyPage() {
             className="font-semibold text-emerald-800 underline underline-offset-2"
           >
             privacy@avelisllc.com
-          </a>. We will verify the request before acting. A verified
+          </a>. We will verify the request before acting. Verified
           deletion requests are subject to applicable legal exceptions. In Demo Mode, clear this
           site&apos;s browser data to remove locally stored profile photos and application records.
         </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Preliminary Retention Schedule</h2>
+        <p>
+          Preliminary and subject to counsel review before launch:
+        </p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            <strong>Account and profile:</strong> deleted or de-identified within 30 days after a verified
+            deletion request, subject to applicable legal exceptions.
+          </li>
+          <li>
+            <strong>Pro verification photos and IDs:</strong> retained only as needed for review and fraud
+            prevention.
+          </li>
+          <li>
+            <strong>Booking, message, and payment records:</strong> retained for up to 7 years for tax,
+            accounting, and dispute purposes.
+          </li>
+        </ul>
 
         <h2 className="text-lg font-bold text-slate-900">Security</h2>
         <p>

@@ -127,6 +127,46 @@ export default function TermsPage() {
           </a>. Keep receipts and do not rely on an in-app status alone as evidence
           of a Stripe charge, refund, or payout.
         </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Governing law, dispute resolution, and arbitration</h2>
+        <p>
+          These Terms are governed by the laws of the State of California, without regard to conflict-of-law
+          rules. Before filing a claim, you agree to email{' '}
+          <a href="mailto:support@avelisllc.com" className="font-semibold text-emerald-800 underline underline-offset-2">
+            support@avelisllc.com
+          </a>{' '}
+          and attempt informal resolution for at least 30 days after the written notice of the dispute.
+          Either party may bring an individual claim in California small claims court in Los Angeles County,
+          and that claim is not subject to arbitration. Any other dispute not resolved informally will be
+          resolved by binding individual arbitration seated in Los Angeles County, California, and not in
+          court or by jury trial. Class action waiver: you and Avelis agree to bring claims only in an
+          individual capacity, and not as a plaintiff or class member in any class, collective, or
+          representative action or proceeding.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Limitation of liability and disclaimers</h2>
+        <p>
+          Avelis LLC is not a party to the service contract between a customer and a Pro, and Avelis does not
+          itself perform home services. To the maximum extent permitted by law, Avelis is not liable for the
+          acts or omissions of any Pro, the quality, timing, or outcome of any work, or any indirect,
+          incidental, consequential, special, or punitive damages. Avelis total liability for claims relating
+          to Life Market is limited to the greater of (a) the platform fees you paid to Avelis in the 12 months
+          before the claim arose, or (b) $100. Life Market is provided on an &quot;as is&quot; and &quot;as
+          available&quot; basis, without warranties beyond those that cannot be disclaimed under applicable law.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Account suspension and termination</h2>
+        <p>
+          Avelis may warn, restrict, suspend, or terminate an account, remove a listing, or withhold access if
+          we reasonably believe a user has: violated these Terms or a booking agreement; bypassed contact
+          masking or attempted to share phone numbers, email addresses, or payment handles to move a booking
+          off-platform; requested or made off-platform payment for a Life Market booking; provided false,
+          altered, or misleading credentials, licenses, insurance, or identity information; engaged in fraud,
+          misrepresentation, or harassment; or created a safety or fraud risk for customers, Pros, or others.
+          Where lawful and appropriate, we will give notice of the reason and an opportunity to respond, but we
+          may act immediately where safety or fraud is involved. Sections on payments, liability, and dispute
+          resolution survive termination.
+        </p>
       </section>
     </article>
   );

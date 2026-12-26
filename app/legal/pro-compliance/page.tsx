@@ -153,6 +153,35 @@ export default function ProCompliancePage() {
           Market booking. Pro payout arrangements must be stated separately and accurately before
           work is accepted.
         </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Indemnification</h2>
+        <p>
+          The Pro agrees to defend, indemnify, and hold harmless Avelis LLC and its officers, employees, and
+          agents from claims, losses, damages, fines, and reasonable attorneys&apos; fees arising from the
+          Pro&apos;s acts or omissions in offering or performing services, including: property damage or
+          personal injury; work performed without a required CSLB license or without required insurance; and
+          any false or misleading license, insurance, verification, or identity information provided by the Pro.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Governing law, arbitration, and account termination</h2>
+        <p>
+          This agreement is governed by California law and is aligned with the Terms of Service, including the
+          Los Angeles County small claims exception, the 30-day informal resolution process at
+          support@avelisllc.com, binding individual arbitration seated in Los Angeles County, and the class
+          action waiver. Avelis may suspend or terminate a Pro account for the reasons described in the Terms of
+          Service, including bypassing contact masking, requesting off-platform payment, providing false
+          credentials, or creating a fraud or safety risk.
+        </p>
+
+        <h2 className="text-lg font-bold text-slate-900">Background check notice (if applicable)</h2>
+        <p>
+          Life Market does not currently obtain third-party background checks through a consumer reporting
+          agency. If that changes, Avelis will provide a separate written disclosure and obtain separate written
+          authorization before requesting any consumer report or investigative consumer report, as required by
+          the federal Fair Credit Reporting Act (FCRA) and the California Investigative Consumer Reporting
+          Agencies Act (ICRAA). That notice will be separate from this agreement and will describe the process,
+          your rights, and how to dispute inaccurate information.
+        </p>
       </section>
     </article>
   );
