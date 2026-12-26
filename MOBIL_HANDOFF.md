@@ -6,7 +6,10 @@
 Verification status (run before any store submission):
 
 - TypeScript: `npx tsc --noEmit` → OK
-- ESLint: `npx eslint app/page.tsx lib/dataService.ts app/layout.tsx app/globals.css capacitor.config.ts` → OK
+- ESLint: `npx eslint app/page.tsx lib/dataService.ts app/layout.tsx capacitor.config.ts` → OK
+  (Note: `app/globals.css` is intentionally omitted — it is a CSS file and eslint-config-next
+  warns "no matching configuration supplied" when it is passed explicitly. Use stylelint or
+  the Next.js build for CSS validation instead.)
 - `npm run build` → OK
 - `npx cap sync` → **BLOCKED** by the `webDir: "public"` placeholder: it requires
   `public/index.html`, which does not exist for this Next.js server app. Resolve

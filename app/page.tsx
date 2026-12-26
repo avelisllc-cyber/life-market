@@ -17,6 +17,9 @@ import {
   type CategoryId,
 } from "@/lib/lifemarket/add-ons";
 import { useCommissionRates } from "./use-commission-rates";
+import DiscoveryForm from "./discovery-form";
+import ProLeadsPanel from "./pro-leads-panel";
+import { getLeadCopy } from "@/lib/lifemarket/lead-copy";
 import { LEGAL_VERSION } from "@/lib/lifemarket/legal";
 import { useLanguage } from "./language-provider";
 import { translateKnown } from "@/lib/lifemarket/translations";
@@ -1752,7 +1755,7 @@ function approvedApplicationProviders(): Provider[] {
 }
 
 export default function HomePage() {
-  const { t, known, locale } = useLanguage();
+  const { t, known, locale, language } = useLanguage();
   const commissionRatesStatus = useCommissionRates();
   const [providers, setProviders] = useState<Provider[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
@@ -1791,6 +1794,7 @@ export default function HomePage() {
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerCity, setCustomerCity] = useState("");
   const [customerZip, setCustomerZip] = useState("");
+  const [discoveryOpen, setDiscoveryOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<"all" | CategoryId>(
     "all",
   );
@@ -5085,6 +5089,7 @@ export default function HomePage() {
     >
       {isProMode ? (
         <main className="mx-auto w-full min-w-0 max-w-7xl space-y-6 px-4 py-8 [overflow-wrap:anywhere] sm:px-6">
+          <ProLeadsPanel providerId={accountPro?.id ?? null} />
           <section className="flex flex-wrap items-end justify-between gap-4 rounded-3xl border border-violet-100 bg-white p-6 shadow-sm">
             <div className="min-w-0 break-words">
               <p className="text-xs font-bold uppercase tracking-wide text-violet-700">
@@ -6441,6 +6446,20 @@ onClick={async () => {
               </form>
             )}
           </section>
+
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+            <p className="text-sm text-slate-600">{getLeadCopy(language).discoveryPrompt}</p>
+            <button
+              type="button"
+              onClick={() => setDiscoveryOpen(true)}
+              className="rounded-full bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+            >
+              {getLeadCopy(language).openDiscovery}
+            </button>
+          </div>
+          {discoveryOpen && (
+            <DiscoveryForm onClose={() => setDiscoveryOpen(false)} />
+          )}
 
           {/* Storefront cards */}
           <section id="pros" className="scroll-mt-24">

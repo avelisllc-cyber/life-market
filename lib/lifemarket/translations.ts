@@ -1740,7 +1740,7 @@ export const translations = [
     "新的预约、消息、服务证明和评价更新将显示在这里。",
   ],
   [
-    "Save California service addresses to fill booking details quickly.",
+    "Save Los Angeles service addresses to fill booking details quickly.",
     "Guarda direcciones de servicio de California para completar las reservas rápidamente.",
     "保存加州服务地址，以便快速填写预约信息。",
   ],
@@ -1827,7 +1827,7 @@ export const translations = [
   ],
   ["Display name", "Nombre visible", "显示名称"],
   [
-    "Default California ZIP code",
+    "Default Los Angeles ZIP code",
     "Código postal predeterminado de California",
     "默认加州邮编",
   ],

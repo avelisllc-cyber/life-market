@@ -774,24 +774,13 @@ export async function saveBooking(
   const isSlotUniqueViolation = (dbError: DbError): boolean =>
     Boolean(dbError && (dbError.code === '23505' || isSlotConflict(dbError)));
 
-  const resolveBookingByCode = async (code: string) => {
-    const { data, error } = await supabase.from('bookings')
-      .select('*')
-      .eq('code', code)
-      .maybeSingle();
-    if (error) return { row: null as Record<string, unknown> | null, error };
-    return { row: (data ?? null) as Record<string, unknown> | null, error: null };
-  };
-
   /**
    * Reconcile a local booking against the authoritative remote row for the same
    * code. Returns null when the remote row does not exist or is not usable (i.e.
    * a genuine slot conflict that must surface to the user).
    */
-  const reconcileFromRemote = async (code: string, userId: string): Promise<Record<string, unknown> | null> => {
-    const { row, error } = await resolveBookingByCode(code);
-    if (error || !row) return null;
-    if (row.code !== code) return null;
+  const usableRemoteRow = (row: Record<string, unknown> | null, code: string, userId: string): Record<string, unknown> | null => {
+    if (!row || row.code !== code) return null;
     if (row.customer_id != null && row.customer_id !== userId) {
       // The remote row belongs to another account: this booking is not
       // available to this account. Never keep (or create) a sync-conflict
@@ -825,8 +814,13 @@ export async function saveBooking(
    */
   async function resolveConflict(acceptPending = false, dbError?: DbError): Promise<DataServiceResult<BookingData>> {
     setConflictSuppressed(true);
-    if (isSlotUniqueViolation(dbError)) {
-      const remoteRow = await reconcileFromRemote(booking.code, userId);
+    // Single authoritative lookup shared by the slot-unique and generic checks.
+    const { data, error } = await supabase.from('bookings')
+      .select('*')
+      .eq('code', booking.code)
+      .maybeSingle();
+    if (isSlotUniqueViolation(dbError) && !error) {
+      const remoteRow = usableRemoteRow(data as Record<string, unknown> | null, booking.code, userId);
       if (remoteRow) {
         if (booking.status === 'Pending Pro Confirmation' || isResolvedBookingConflict(remoteRow)) {
           return reconcileBooking(remoteRow);
@@ -847,10 +841,6 @@ export async function saveBooking(
       }
     }
 
-    const { data, error } = await supabase.from('bookings')
-      .select('*')
-      .eq('code', booking.code)
-      .maybeSingle();
     if (error) {
       return { ok: false, error: `Could not verify booking ${booking.code}: ${error.message}`, mode: 'supabase' as const };
     }
@@ -865,12 +855,7 @@ export async function saveBooking(
           booking.status === 'Pending Pro Confirmation'))) {
       return reconcileBooking(data);
     }
-    return {
-      ok: false,
-      conflict: true,
-      error: `${SLOT_CONFLICT_MESSAGE}${dbError ? ` (db_code=${dbError.code ?? 'unknown'}, db_message=${dbError.message ?? ''})` : ''}`,
-      mode: 'supabase' as const,
-    };
+    return removeConflictingBooking(dbError);
   }
 
   const statusMap: Record<BookingData['status'], string> = {
@@ -975,23 +960,10 @@ export async function saveBooking(
         return reconcileBooking(existing);
       }
       const remoteCustomerId = existing.customer_id == null ? null : String(existing.customer_id);
-      if (remoteCustomerId !== null && remoteCustomerId !== userId) {
-        // The remote row belongs to another account: this booking is not
-        // available to this account. Remove it from the local cache and clear
-        // any conflict marker so it can never re-trigger
-        // life-market-booking-sync-conflicts or re-render the sync banner.
-        writeLocalBookings(
-          readLocalBookings().filter((item) => item.code !== booking.code),
-          false,
-        );
-        if (dispatchChange && typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
-            detail: { removedBookingCodes: [booking.code] },
-          }));
-        }
-        removeBookingConflict(userId, booking.code);
-        return { ok: true, mode: 'supabase' };
-      }
+      const isForeignRow = remoteCustomerId !== null && remoteCustomerId !== userId;
+      // Foreign rows are still attempted: RLS/slot checks decide. A rejected
+      // attempt is routed through resolveConflict (which removes the booking
+      // for another account); an accepted one is removed below.
       const result = await updateExistingBooking(existing.status);
       if (!result.ok) {
         if (result.conflict) return resolveConflict(false, { code: result.code, message: result.error });
@@ -1013,6 +985,23 @@ export async function saveBooking(
         }
         saveLocally();
         return { ok: false, error: result.error, mode: 'local' };
+      }
+      if (isForeignRow) {
+        // The remote row belongs to another account: this booking is not
+        // available to this account. Remove it from the local cache and clear
+        // any conflict marker so it can never re-trigger
+        // life-market-booking-sync-conflicts or re-render the sync banner.
+        writeLocalBookings(
+          readLocalBookings().filter((item) => item.code !== booking.code),
+          false,
+        );
+        if (dispatchChange && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
+            detail: { removedBookingCodes: [booking.code] },
+          }));
+        }
+        removeBookingConflict(userId, booking.code);
+        return { ok: true, mode: 'supabase' };
       }
     } else {
       if (readLocalRecords<string>(BOOKING_CONFLICTS_KEY).includes(conflictKey)) {

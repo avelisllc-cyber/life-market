@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import type { Session } from '@supabase/supabase-js';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import { loadAccountProfile, type AccountProfile, type ProAccount } from '@/lib/supabase/account-profile';
-import { isValidCaliforniaZip } from '@/lib/lifemarket/ca-compliance';
+import { isValidLosAngelesZip } from '@/lib/lifemarket/ca-compliance';
 import { LEGAL_VERSION } from '@/lib/lifemarket/legal';
 import { backgroundCheckDisclosure } from '@/lib/lifemarket/background-check';
 import { useLanguage } from './language-provider';
@@ -225,8 +225,8 @@ export default function SupabaseAccount({
       return;
     }
     const normalizedZip = defaultZip.trim();
-    if (normalizedZip && !isValidCaliforniaZip(normalizedZip)) {
-      setProfileNotice('Enter a valid five-digit California ZIP code.');
+    if (normalizedZip && !isValidLosAngelesZip(normalizedZip)) {
+      setProfileNotice('Enter a valid five-digit Los Angeles ZIP code.');
       return;
     }
 
@@ -268,8 +268,8 @@ export default function SupabaseAccount({
       return;
     }
     const zipCodes = [...new Set(serviceZipCodes.split(',').map((zip) => zip.trim()).filter(Boolean))];
-    if (!zipCodes.length || zipCodes.some((zip) => !isValidCaliforniaZip(zip))) {
-      setProfileNotice('Enter one or more valid five-digit California service ZIP codes, separated by commas.');
+    if (!zipCodes.length || zipCodes.some((zip) => !isValidLosAngelesZip(zip))) {
+      setProfileNotice('Enter one or more valid five-digit Los Angeles service ZIP codes, separated by commas.');
       return;
     }
     if (
@@ -797,7 +797,7 @@ export default function SupabaseAccount({
                 </label>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block text-xs font-semibold text-slate-700">
-                    {t("Default California ZIP code")}
+                    {t("Default Los Angeles ZIP code")}
                     <input
                       type="text"
                       inputMode="numeric"

@@ -185,6 +185,23 @@ export default function ProAdminConsole() {
   const [identityConsentAt, setIdentityConsentAt] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
+  const isMountedRef = useRef(true);
+
+  const stopCamera = useCallback(() => {
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    cameraStreamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setIsCameraActive(false);
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      stopCamera();
+    };
+  }, [stopCamera]);
+
   const [applications, setApplications] = useState<ProApplication[]>(readApplications);
   const [maskedEvents, setMaskedEvents] = useState<MaskedEvent[]>([]);
   const [notice, setNotice] = useState('');
@@ -209,13 +226,6 @@ export default function ProAdminConsole() {
     loyaltyRules: false,
   });
 
-  const stopCamera = useCallback(() => {
-    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
-    cameraStreamRef.current = null;
-    if (videoRef.current) videoRef.current.srcObject = null;
-    setIsCameraActive(false);
-  }, []);
-
   const closeOnboarding = useCallback(() => {
     stopCamera();
     setLivePhotoDataUrl(null);
@@ -234,29 +244,47 @@ export default function ProAdminConsole() {
   async function startCamera() {
     setCameraError('');
     setIsStartingCamera(true);
+    if (!isMountedRef.current) return;
+    if (!window.isSecureContext) {
+      setIsStartingCamera(false);
+      setCameraError('Camera access requires a secure connection. Open this page over HTTPS or on localhost (http://localhost) and try again.');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setIsStartingCamera(false);
+      setCameraError('This browser does not support live camera capture. Use a supported browser on a secure connection (HTTPS or localhost).');
+      return;
+    }
     try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError('This browser does not support live camera capture. Use a supported browser on a secure connection.');
-        return;
-      }
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
-          facingMode: { exact: 'user' },
+          facingMode: { ideal: 'user' },
           width: { ideal: 1280 },
           height: { ideal: 720 },
         },
       });
+      if (!isMountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       cameraStreamRef.current = stream;
       if (!videoRef.current) {
-        stopCamera();
+        stream.getTracks().forEach((track) => track.stop());
+        cameraStreamRef.current = null;
         setCameraError('The camera viewfinder is not ready. Try starting the camera again.');
         return;
       }
       videoRef.current.srcObject = stream;
       await videoRef.current.play();
+      if (!isMountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        cameraStreamRef.current = null;
+        return;
+      }
       setIsCameraActive(true);
     } catch (error) {
+      if (!isMountedRef.current) return;
       stopCamera();
       setCameraError(
         error instanceof Error
@@ -264,7 +292,7 @@ export default function ProAdminConsole() {
           : 'Could not start the front camera. Check camera permissions and try again.'
       );
     } finally {
-      setIsStartingCamera(false);
+      if (isMountedRef.current) setIsStartingCamera(false);
     }
   }
 

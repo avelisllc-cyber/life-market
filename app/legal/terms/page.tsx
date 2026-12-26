@@ -11,7 +11,7 @@ export default function TermsPage() {
         <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Legal</p>
         <h1 className="mt-1 text-3xl font-extrabold text-slate-900">Terms of Service</h1>
         <p className="mt-2 text-sm text-slate-500">
-          Life Market is a California home-services marketplace operated by Avelis LLC (“Avelis”).
+          Life Market is a Los Angeles home-services marketplace operated by Avelis LLC (“Avelis”).
           These terms apply when you use Life Market, initially serving Los Angeles neighborhoods
           and eligible Los Angeles ZIP codes. Formal legal counsel review is recommended
           prior to public launch.
@@ -40,7 +40,7 @@ export default function TermsPage() {
           The applicable booking charges, including any service or protection fees, are shown before
           checkout. Pro commission rates and estimated Pro share are shown where applicable.
           The Pro commission is deducted from the Pro&apos;s service amount and is not added again
-          to the customer total. The protection fee is a separate customer charge.
+          to the customer total. The protection fee is a separate customer charge. The platform fee and protection fee are separate charges for platform services and buyer protection, respectively.
           The estimated Pro share is informational and is not a payment or transfer to a Pro. Stripe
           processing fees and any permitted refund or cancellation adjustments are reported
           separately.

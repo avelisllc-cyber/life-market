@@ -367,7 +367,7 @@ function FoundingProTab() {
         }
       : {};
     const patch: Record<string, unknown> = approved
-      ? { ...identityReview, status: 'approved', is_founding_pro: true, founding_pro_approved_at: approvedAt, founding_pro_promo_ends_at: promoEnds, loyalty_tier: 'Founding Pro', cslb_verified: pro.cslbLicenseNumber ? true : pro.cslbVerified, rejection_reason: null }
+      ? { ...identityReview, status: 'approved', is_founding_pro: true, founding_pro_approved_at: approvedAt, founding_pro_promo_ends_at: promoEnds, badgeTier: 'Founding Pro', cslb_verified: pro.cslbLicenseNumber ? true : pro.cslbVerified, rejection_reason: null }
       : { ...identityReview, status: 'rejected', rejection_reason: reason || null };
     const { error } = await supabase.from('pros').update(patch).eq('id', pro.id);
     if (error) { setNotice(`Could not update ${pro.fullName}: ${error.message}`); setBusyId(null); return; }

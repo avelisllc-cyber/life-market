@@ -20,9 +20,9 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Life Market — California Local Home Services",
+  title: "Life Market — Los Angeles Local Home Services",
   description:
-    "Verified California home service pros by ZIP code: cleaning, HVAC, plumbing, electrical & EV charger, handyman and junk removal — with transparent fees and CSLB license badges.",
+    "Verified Los Angeles home service pros by ZIP code: cleaning, HVAC, plumbing, electrical & EV charger, handyman and junk removal — with transparent fees and CSLB license badges.",
 };
 
 export const viewport: Viewport = {
