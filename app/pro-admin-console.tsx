@@ -579,7 +579,7 @@ export default function ProAdminConsole() {
     }
     const enteredZipCodes = [...new Set(form.zipCodes.split(',').map((zip) => zip.trim()).filter(Boolean))];
     if (!enteredZipCodes.length || enteredZipCodes.some((zip) => !/^\d{5}$/.test(zip))) {
-      setNotice('Enter valid five-digit California ZIP codes, separated by commas.');
+      setNotice('Enter valid five-digit Los Angeles ZIP codes, separated by commas.');
       return null;
     }
     setNotice('');
@@ -907,7 +907,7 @@ export default function ProAdminConsole() {
                         <label className="block text-sm font-semibold">{t("Your Name")}<input value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2.5" /></label>
                       </div>
                       <label className="block text-sm font-semibold">{t("Service Category")}<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2.5">{[['home-cleaning','Home Cleaning'],['hvac','AC & HVAC'],['plumbing','Plumbing'],['electrical','Electrical & EV Charger'],['handyman-tv','Handyman & TV Mounting'],['junk-yard','Junk Removal & Yard Care']].map(([category, label]) => <option key={category} value={category}>{known(label)}</option>)}</select></label>
-                      <label className="block text-sm font-semibold">{t("California Service ZIP Codes")}<textarea value={form.zipCodes} onChange={(event) => setForm({ ...form, zipCodes: event.target.value })} placeholder="90001, 90210" className="mt-1 w-full rounded-xl border px-3 py-2.5" /></label>
+                      <label className="block text-sm font-semibold">{t("Los Angeles Service ZIP Codes")}<textarea value={form.zipCodes} onChange={(event) => setForm({ ...form, zipCodes: event.target.value })} placeholder="90001, 90012" className="mt-1 w-full rounded-xl border px-3 py-2.5" /></label>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <label className="block text-sm font-semibold">{t("Hourly Rate ($)")}<input type="number" min="1" step="1" value={form.hourlyRate} onChange={(event) => setForm({ ...form, hourlyRate: event.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2.5" /></label>
                         <label className="block text-sm font-semibold">{t("Base Service Price ($)")}<input type="number" min="1" step="1" value={form.basePrice} onChange={(event) => setForm({ ...form, basePrice: event.target.value })} className="mt-1 w-full rounded-xl border px-3 py-2.5" /></label>
@@ -973,7 +973,7 @@ export default function ProAdminConsole() {
                             <div><dt className="text-xs text-slate-500">{t("Business")}</dt><dd className="font-semibold">{form.businessName || t('Not provided')}</dd></div>
                             <div><dt className="text-xs text-slate-500">{t("Name")}</dt><dd className="font-semibold">{form.fullName || t('Not provided')}</dd></div>
                             <div><dt className="text-xs text-slate-500">{t("Service")}</dt><dd className="font-semibold">{known(CATEGORY_LABELS[form.category] ?? form.category)}</dd></div>
-                            <div><dt className="text-xs text-slate-500">{t("California ZIP codes")}</dt><dd className="font-semibold">{form.zipCodes || t('Not provided')}</dd></div>
+                            <div><dt className="text-xs text-slate-500">{t("Los Angeles ZIP codes")}</dt><dd className="font-semibold">{form.zipCodes || t('Not provided')}</dd></div>
                             <div><dt className="text-xs text-slate-500">{t('Hourly rate · Base price')}</dt><dd className="font-semibold">${form.hourlyRate || '—'} · ${form.basePrice || '—'}</dd></div>
                             <div><dt className="text-xs text-slate-500">{t('CSLB license')}</dt><dd className="font-semibold">{form.cslbLicenseNumber || t('Not provided')}</dd></div>
                             <div><dt className="text-xs text-slate-500">{t('Business bio')}</dt><dd className="font-semibold">{form.bio || t('Not provided')}</dd></div>

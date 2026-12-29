@@ -11,10 +11,6 @@ const capacitorConfig: CapacitorConfig = {
   appId: "com.avelis.lifemarket",
   appName: "lifemarket",
   webDir: "public",
- 
-  // webDir points at the exported static folder. For Next.js SSR/API routes the
-  // real workflow uses the `.next`/standalone output in a later phase; "public"
-  // is a temporary placeholder for local/hybrid setup as requested.
 
   ios: {
     // Safe area / content inset handling: let the WebView respect the notch and

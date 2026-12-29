@@ -46,6 +46,9 @@ test('readiness permits only test-mode development fallback and still requires w
   assert.deepEqual(checkoutReadiness().missing, ['BOOKING_CRON_SECRET']);
   globalThis.readinessKey = 'sk_test_valid';
   process.env.NODE_ENV = 'production';
+  process.env.NEXT_PUBLIC_APP_URL = 'http://localhost:3000';
+  assert.deepEqual(checkoutReadiness().missing, ['NEXT_PUBLIC_APP_URL (must be https in production)', 'BOOKING_CRON_SECRET']);
+  process.env.NEXT_PUBLIC_APP_URL = 'https://example.test';
   assert.deepEqual(checkoutReadiness().missing, ['BOOKING_CRON_SECRET']);
   process.env.BOOKING_CRON_SECRET = 'a'.repeat(32);
   assert.equal(checkoutReadiness().ready, true);

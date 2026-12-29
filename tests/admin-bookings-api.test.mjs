@@ -149,7 +149,7 @@ test('list can inspect a specific booking outside the recent list and rejects in
 });
 
 test('cookie sessions and verified admin email work without a service-role profile query', async () => {
-  let calls = setup({ user: { id: 'admin-1', email: 'avelis.lc@gmail.com' }, profileError: { message: 'denied' } });
+  let calls = setup({ user: { id: 'admin-1', email: 'avelis.llc@gmail.com' }, profileError: { message: 'denied' } });
   const response = await GET(request('overview', null));
   assert.equal(response.status, 200);
   assert.ok(calls.some((call) => call.client === 'session' && 'token' in call && call.token === undefined));

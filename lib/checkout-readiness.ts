@@ -23,7 +23,12 @@ export function checkoutReadiness() {
   if (!serviceKey || /your_|placeholder|replace|example/i.test(serviceKey) ||
       (environment && !getServiceClient())) missing.push('SUPABASE_SERVICE_ROLE_KEY');
   if (!configuredWebhookSecret()) missing.push('STRIPE_WEBHOOK_SECRET');
-  if (!process.env.NEXT_PUBLIC_APP_URL?.trim()) missing.push('NEXT_PUBLIC_APP_URL');
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() ?? '';
+  if (!appUrl) {
+    missing.push('NEXT_PUBLIC_APP_URL');
+  } else if (process.env.NODE_ENV === 'production' && !appUrl.startsWith('https://')) {
+    missing.push('NEXT_PUBLIC_APP_URL (must be https in production)');
+  }
   const localCleanup = developmentHoldCleanupEnabled(key);
   if (!configuredBookingCronSecret() && !localCleanup) missing.push('BOOKING_CRON_SECRET');
   const paymentEnvironment = key.startsWith('sk_live_') ? 'live' as const : 'test' as const;

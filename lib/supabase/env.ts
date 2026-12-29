@@ -11,7 +11,7 @@ export function getSupabaseEnvironment(): SupabaseEnvironment | null {
   try {
     const parsedUrl = new URL(url);
     const isSecure = parsedUrl.protocol === 'https:';
-    const isLocal = parsedUrl.protocol === 'http:' &&
+    const isLocal = process.env.NODE_ENV !== 'production' && parsedUrl.protocol === 'http:' &&
       ['localhost', '127.0.0.1', '::1'].includes(parsedUrl.hostname);
     if (!isSecure && !isLocal) return null;
   } catch {

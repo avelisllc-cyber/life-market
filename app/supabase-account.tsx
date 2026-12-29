@@ -907,7 +907,7 @@ export default function SupabaseAccount({
                         value={serviceZipCodes}
                         onChange={(event) => setServiceZipCodes(event.target.value)}
                         className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                        placeholder="90012, 90210"
+                        placeholder="90012, 90001"
                       />
                     </label>
                     <label className="block text-xs font-semibold text-slate-700">

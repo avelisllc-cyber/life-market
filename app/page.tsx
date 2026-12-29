@@ -333,8 +333,8 @@ const BASE_SAMPLE_PROVIDERS: Provider[] = [
     business_name: "Bay Area Deep Clean",
     category: "home-cleaning",
     categoryId: "home-cleaning",
-    zip_code: "95112",
-    city: "San Jose",
+    zip_code: "90013",
+    city: "Los Angeles",
     hourly_rate: 70,
     base_price: 140,
     rating: 4.8,
@@ -365,8 +365,8 @@ const BASE_SAMPLE_PROVIDERS: Provider[] = [
     business_name: "Silicon Valley HVAC",
     category: "hvac",
     categoryId: "hvac",
-    zip_code: "95113",
-    city: "San Jose",
+    zip_code: "90015",
+    city: "Los Angeles",
     hourly_rate: 68,
     base_price: 136,
     rating: 4.9,
@@ -381,8 +381,8 @@ const BASE_SAMPLE_PROVIDERS: Provider[] = [
     business_name: "Thompson Plumbing Co.",
     category: "plumbing",
     categoryId: "plumbing",
-    zip_code: "92101",
-    city: "San Diego",
+    zip_code: "90048",
+    city: "Los Angeles",
     hourly_rate: 55,
     base_price: 110,
     rating: 4.9,
@@ -397,8 +397,8 @@ const BASE_SAMPLE_PROVIDERS: Provider[] = [
     business_name: "Ramirez Plumbing & Drain",
     category: "plumbing",
     categoryId: "plumbing",
-    zip_code: "90802",
-    city: "Long Beach",
+    zip_code: "90065",
+    city: "Los Angeles",
     hourly_rate: 63,
     base_price: 126,
     rating: 4.7,
@@ -429,8 +429,8 @@ const BASE_SAMPLE_PROVIDERS: Provider[] = [
     business_name: "Park Electric Bay Area",
     category: "electrical",
     categoryId: "electrical",
-    zip_code: "94612",
-    city: "Oakland",
+    zip_code: "90028",
+    city: "Los Angeles",
     hourly_rate: 88,
     base_price: 176,
     rating: 4.8,
@@ -445,8 +445,8 @@ const BASE_SAMPLE_PROVIDERS: Provider[] = [
     business_name: "Mendez Handyman Services",
     category: "handyman-tv",
     categoryId: "handyman-tv",
-    zip_code: "92109",
-    city: "San Diego",
+    zip_code: "90039",
+    city: "Los Angeles",
     hourly_rate: 48,
     base_price: 96,
     rating: 4.8,
@@ -461,8 +461,8 @@ const BASE_SAMPLE_PROVIDERS: Provider[] = [
     business_name: "Nguyen Home Repairs",
     category: "handyman-tv",
     categoryId: "handyman-tv",
-    zip_code: "95814",
-    city: "Sacramento",
+    zip_code: "90031",
+    city: "Los Angeles",
     hourly_rate: 55,
     base_price: 110,
     rating: 4.9,
@@ -493,8 +493,8 @@ const BASE_SAMPLE_PROVIDERS: Provider[] = [
     business_name: "Lee Yard Care & Hauling",
     category: "junk-yard",
     categoryId: "junk-yard",
-    zip_code: "92618",
-    city: "Irvine",
+    zip_code: "90037",
+    city: "Los Angeles",
     hourly_rate: 65,
     base_price: 130,
     rating: 4.9,
@@ -1541,7 +1541,7 @@ function customerReviewsFromBookings(
         id: `review-${booking.code}`,
         providerId: booking.providerId,
         bookingCode: booking.code,
-        name: booking.customerName || "California Customer",
+        name: booking.customerName || "Los Angeles Customer",
         rating: booking.customerRating,
         date: new Date(booking.createdAt).toLocaleDateString("en-US", {
           month: "short",
@@ -1657,7 +1657,7 @@ function normalizeDbProvider(row: DbProviderRow): Provider {
     categoryId,
     zip_code: zipCode,
     zip_codes: row.zip_codes,
-    city: row.city ?? "California",
+    city: row.city ?? "Los Angeles",
     bio: row.bio ?? undefined,
     avatar_url: row.avatar_url ?? null,
     hourly_rate: hourlyRate,
@@ -1724,7 +1724,7 @@ function approvedApplicationProviders(): Provider[] {
             category: application.category,
             categoryId,
             zip_code: zipCode,
-            city: "California",
+            city: "Los Angeles",
             bio: application.bio,
             avatar_url:
               application.avatarUrl ?? application.verificationPhotoUrl ?? null,
@@ -1826,7 +1826,7 @@ export default function HomePage() {
   } | null>(null);
   const [selectedPro, setSelectedPro] = useState<Provider | null>(null);
   const [hours, setHours] = useState(2);
-  const [customerName, setCustomerName] = useState("California Customer");
+  const [customerName, setCustomerName] = useState("Los Angeles Customer");
   const [customerEmail, setCustomerEmail] = useState("customer@example.com");
   const [statusMsg, setStatusMsg] = useState("");
   const [messagingStatusMsg, setMessagingStatusMsg] = useState("");
@@ -2403,7 +2403,7 @@ export default function HomePage() {
       setAccountCollectionsLoading(Boolean(userId));
       setAccountPro(null);
       setProfileDefaultZip("");
-      setCustomerName("California Customer");
+      setCustomerName("Los Angeles Customer");
       setCustomerEmail("customer@example.com");
       setCustomerZip("");
       setNotifications([]);
@@ -2442,7 +2442,7 @@ export default function HomePage() {
         accountProIdsRef.current = [];
         setAccountPro(null);
         setProfileDefaultZip("");
-        setCustomerName("California Customer");
+        setCustomerName("Los Angeles Customer");
         setCustomerEmail("customer@example.com");
         setCustomerZip("");
         return;
@@ -2450,7 +2450,7 @@ export default function HomePage() {
 
       const defaultZip = detail.profile?.default_zip ?? "";
       setCustomerName(
-        detail.profile?.full_name?.trim() || "California Customer",
+        detail.profile?.full_name?.trim() || "Los Angeles Customer",
       );
       setCustomerEmail(detail.profile?.email ?? "");
       setProfileDefaultZip(defaultZip);
@@ -2698,7 +2698,7 @@ export default function HomePage() {
           fullName: "Unavailable Pro",
           businessName: "Saved Pro",
           category: "No longer listed",
-          city: "California",
+          city: "Los Angeles",
           zipCode: "",
           basePrice: 0,
           rating: 0,
@@ -3566,7 +3566,7 @@ export default function HomePage() {
       providerId: booking.providerId,
       bookingCode: booking.code,
       name:
-        booking.customerName || customerName.trim() || "California Customer",
+        booking.customerName || customerName.trim() || "Los Angeles Customer",
       rating: draft.rating,
       date: new Date().toLocaleDateString("en-US", {
         month: "short",
@@ -4434,7 +4434,7 @@ export default function HomePage() {
     setInAppMessage(result.value);
     setContactWarning(
       result.wasFiltered
-        ? "For your payment protection and California service coverage, keep all communication and payments inside Life Market. Contact details and payment handles were masked."
+        ? "For your payment protection and Los Angeles service coverage, keep all communication and payments inside Life Market. Contact details and payment handles were masked."
         : "",
     );
   }

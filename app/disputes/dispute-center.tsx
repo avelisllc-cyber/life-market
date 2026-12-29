@@ -938,7 +938,7 @@ export default function DisputeCenter({
       {!disputeId && <RulesBox />}
       <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-950">
         {known(
-          "Hold/Release Payout actions are administrative status markers only and do not trigger a separate bank transfer.",
+          "Payout status actions are administrative status markers only and do not trigger a separate bank transfer.",
         )}
       </p>
       {notice && (
@@ -1235,7 +1235,7 @@ export default function DisputeCenter({
             </section>
             <p className="text-sm font-semibold text-amber-900">
               {known(
-                "Hold/Release Payout actions are administrative status markers only and do not trigger a separate bank transfer.",
+                "Payout status actions are administrative status markers only and do not trigger a separate bank transfer.",
               )}
             </p>
             <button
@@ -1794,7 +1794,7 @@ export default function DisputeCenter({
           )}
           <p className="text-xs font-semibold text-amber-900">
             {known(
-              "Hold/Release Payout actions are administrative status markers only and do not trigger a separate bank transfer.",
+              "Payout status actions are administrative status markers only and do not trigger a separate bank transfer.",
             )}
           </p>
         </section>

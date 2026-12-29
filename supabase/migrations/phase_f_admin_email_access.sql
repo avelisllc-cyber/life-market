@@ -7,7 +7,7 @@ security definer
 set search_path = public, pg_temp
 as $$
   select auth.uid() is not null and (
-    lower(coalesce(auth.jwt() ->> 'email', '')) = 'avelis.lc@gmail.com'
+    lower(coalesce(auth.jwt() ->> 'email', '')) = 'avelis.llc@gmail.com'
     or exists (
       select 1
       from public.profiles

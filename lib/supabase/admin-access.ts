@@ -1,4 +1,4 @@
-const ADMIN_EMAILS = new Set(['avelis.lc@gmail.com']);
+const ADMIN_EMAILS = new Set(['avelis.llc@gmail.com']);
 
 export function isAdminEmail(email: unknown): boolean {
   return typeof email === 'string' && ADMIN_EMAILS.has(email.trim().toLowerCase());

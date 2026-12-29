@@ -411,9 +411,9 @@ export const translations = [
   ],
   ["← Back to Life Market", "← Volver a Life Market", "← 返回 Life Market"],
   [
-    "California's trusted home services marketplace",
-    "La plataforma de confianza para servicios del hogar en California",
-    "值得信赖的加州家庭服务平台",
+    "Los Angeles's trusted home services marketplace",
+    "La plataforma de confianza para servicios del hogar en Los Ángeles",
+    "值得信赖的洛杉矶家庭服务平台",
   ],
   ["Better Home Care", "Un Mejor Cuidado Del Hogar", "更好的家庭服务"],
   [
@@ -429,8 +429,8 @@ export const translations = [
   ["CSLB Verified", "CSLB Verificado", "CSLB 已核验"],
   ["Payment Protected", "Pago Protegido", "支付保障"],
   [
-    "Local California Pros",
-    "Profesionales Locales De California",
+    "Local Los Angeles Pros",
+    "Profesionales Locales De Los Ángeles",
     "加州本地专家",
   ],
   [
@@ -938,9 +938,9 @@ export const translations = [
   ["Your Name", "Tu nombre", "您的姓名"],
   ["Service Category", "Categoría de servicio", "服务类别"],
   [
-    "California Service ZIP Codes",
-    "Códigos postales de servicio en California",
-    "加州服务邮编",
+    "Los Angeles Service ZIP Codes",
+    "Códigos postales de servicio en Los Ángeles",
+    "洛杉矶服务邮编",
   ],
   ["Hourly Rate ($)", "Tarifa por hora ($)", "每小时费率（美元）"],
   [
@@ -1027,7 +1027,7 @@ export const translations = [
   ["Profile Summary", "Resumen del perfil", "资料摘要"],
   ["Business", "Negocio", "企业"],
   ["Name", "Nombre", "姓名"],
-  ["California ZIP codes", "Códigos postales de California", "加州邮编"],
+  ["Los Angeles ZIP codes", "Códigos postales de Los Ángeles", "洛杉矶邮编"],
   ["Not provided", "No proporcionado", "未提供"],
   [
     "Your live camera preview will appear here.",
@@ -1195,9 +1195,9 @@ export const translations = [
     "请接受平台内沟通和忠诚等级佣金政策。",
   ],
   [
-    "Enter valid five-digit California ZIP codes, separated by commas.",
-    "Ingresa códigos postales válidos de California de cinco dígitos, separados por comas.",
-    "请输入有效的五位加州邮编，以逗号分隔。",
+    "Enter valid five-digit Los Angeles ZIP codes, separated by commas.",
+    "Ingresa códigos postales válidos de Los Ángeles de cinco dígitos, separados por comas.",
+    "请输入有效的五位洛杉矶邮编，以逗号分隔。",
   ],
   [
     "Accept the Pro agreement and consent to identity verification before submitting.",
@@ -1469,8 +1469,7 @@ export const translations = [
   ["Close My Bookings", "Cerrar mis reservas", "关闭我的预约"],
   ["Label (e.g., Home)", "Etiqueta (p. ej., Casa)", "标签（例如：家）"],
   ["Address label", "Etiqueta de dirección", "地址标签"],
-  ["CA ZIP", "Código postal de CA", "加州邮编"],
-  ["California ZIP code", "Código postal de Los Ángeles", "洛杉矶邮编"],
+  ["CA ZIP", "Código postal de CA", "洛杉矶邮编"],
   ["LA ZIP", "Código postal de LA", "洛杉矶邮编"],
   [
     "Sign in to view notifications and saved addresses. Existing device-only data is not automatically imported.",
@@ -1652,12 +1651,12 @@ export const translations = [
   ["Customer", "Cliente", "客户"],
   ["Pro", "Profesional", "专家"],
   [
-    "For your payment protection and California service coverage, keep all communication and payments inside Life Market.",
+    "For your payment protection and Los Angeles service coverage, keep all communication and payments inside Life Market.",
     "Para proteger tu pago y cobertura de servicio en Los Ángeles, mantén toda comunicación y pago dentro de Life Market.",
     "为保护您的付款及洛杉矶服务保障，请在 Life Market 内进行所有沟通和付款。",
   ],
   [
-    "For your payment protection and California service coverage, keep all communication and payments inside Life Market. Contact details and payment handles were masked.",
+    "For your payment protection and Los Angeles service coverage, keep all communication and payments inside Life Market. Contact details and payment handles were masked.",
     "Para proteger tu pago y cobertura de servicio en Los Ángeles, mantén toda comunicación y pago dentro de Life Market. Se ocultaron los datos de contacto y pago.",
     "为保护您的付款及洛杉矶服务保障，请在 Life Market 内进行所有沟通和付款。联系信息及付款账号已隐藏。",
   ],
@@ -2096,9 +2095,9 @@ export const translations = [
     "为该预约选择客户原因，然后重新提交。",
   ],
   [
-    "Hold/Release Payout actions are administrative status markers only and do not trigger a separate bank transfer.",
-    "Las acciones de retención/liberación de pagos son solo marcadores de estado administrativos y no activan una transferencia bancaria por separado.",
-    "冻结/释放付款操作仅是行政状态标记，不会触发单独的银行转账。",
+    "Payout status actions are administrative status markers only and do not trigger a separate bank transfer.",
+    "Las acciones de estado de pago son solo marcadores administrativos y no activan una transferencia bancaria por separado.",
+    "付款状态操作仅是行政状态标记，不会触发单独的银行转账。",
   ],
   [
     "Opening window and single case:",
@@ -2183,8 +2182,8 @@ export const translations = [
   ["Pro Dispute Rules Limits", "Límites de la plataforma", "平台限制"],
   [
     "Pro Dispute Rules Limits Body",
-    "Life Market / Avelis LLC no es un inspector técnico ni aseguradora. Profesional Oro es el nivel más alto. Las acciones de retención/liberación de pagos son solo marcadores de estado administrativos.",
-    "Life Market / Avelis LLC 不是技术检查员或保险公司。金牌专家是最高等级。冻结/释放付款操作仅是行政状态标记。",
+    "Life Market / Avelis LLC no es un inspector técnico ni aseguradora. Profesional Oro es el nivel más alto. Las acciones de estado de pago son solo marcadores administrativos.",
+    "Life Market / Avelis LLC 不是技术检查员或保险公司。金牌专家是最高等级。付款状态操作仅是行政状态标记。",
   ],
   [
     "Open Dispute / Dispute Center",
