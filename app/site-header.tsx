@@ -10,6 +10,7 @@ function closeOverlaysForHome(event: MouseEvent<HTMLAnchorElement>) {
   window.dispatchEvent(new CustomEvent("life-market:close-admin-console"));
   window.dispatchEvent(new CustomEvent("life-market:close-pro-onboarding"));
   window.dispatchEvent(new CustomEvent("life-market:close-auth-modal"));
+  window.dispatchEvent(new CustomEvent("life-market:close-pro-dashboard"));
 }
 
 export default function SiteHeader() {

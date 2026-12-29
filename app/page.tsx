@@ -3131,6 +3131,9 @@ export default function HomePage() {
       setIsBookingsOpen(true);
       syncBookings();
     }
+    function closeProDashboard() {
+      setIsProMode(false);
+    }
     function openProDashboard() {
       setIsProMode(true);
       setIsBookingsOpen(false);
@@ -3256,6 +3259,7 @@ export default function HomePage() {
     }
     window.addEventListener("life-market:open-bookings", openBookings);
     window.addEventListener("life-market:open-pro-dashboard", openProDashboard);
+    window.addEventListener("life-market:close-pro-dashboard", closeProDashboard);
     window.addEventListener(
       "life-market:show-customer-section",
       showCustomerSection,
@@ -3273,6 +3277,10 @@ export default function HomePage() {
       window.removeEventListener(
         "life-market:open-pro-dashboard",
         openProDashboard,
+      );
+      window.removeEventListener(
+        "life-market:close-pro-dashboard",
+        closeProDashboard,
       );
       window.removeEventListener(
         "life-market:show-customer-section",
