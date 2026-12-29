@@ -1,33 +1,23 @@
-// Lead marketplace types.
-// TODO (verify against Supabase schema): all column names below are provisional
-// and must be checked against the live membership_tiers, provider_wallets,
-// credit_transactions, service_categories, leads, lead_unlocks tables and the
-// leads_public view before relying on them in production.
+// Lead marketplace types. Column names mirror the live Supabase schema.
 
-export type LeadCategorySlug = 'roof-replacement' | 'exterior-painting' | (string & {});
-
-export type MembershipTierId = 'Bronze' | 'Silver' | 'Gold';
+export type LeadCategorySlug = 'roof-replacement' | 'exterior-painting';
 
 /** Row shape of the leads_public view (public-safe fields only). */
 export interface LeadPublic {
   id: string;
-  category: LeadCategorySlug;
+  category_id: number;
   zip_code: string;
-  title: string | null;
+  details_json: Record<string, unknown> | null;
+  photo_urls: string[] | null;
+  unlock_count: number;
+  gold_only_until: string | null;
+  status: string;
   created_at: string;
-  // TODO (verify against Supabase schema): confirm whether these are exposed by leads_public.
-  sq_ft?: number | null;
-  stories?: number | null;
-  material?: string | null;
-  photo_urls?: string[] | null;
-  details_json?: Record<string, unknown> | null;
-  gold_only_until?: string | null;
-  status?: string | null;
 }
 
 /** Discovery form payload sent to the leads table. */
 export interface DiscoveryLeadInput {
-  category: LeadCategorySlug;
+  category_id: number;
   zip_code: string;
   details_json: {
     sq_ft: number;
@@ -42,13 +32,15 @@ export interface DiscoveryLeadInput {
 /** Provider credit wallet (provider_wallets). */
 export interface ProviderWallet {
   provider_id: string;
-  // TODO (verify against Supabase schema): balance column name and unit (credits vs. cents).
-  credit_balance: number;
+  tier_id: number;
+  credit_balance_cents: number;
+  subscription_status: string;
+  current_period_end: string | null;
+  updated_at: string;
 }
 
 /** Raw result returned by rpc('unlock_lead', { p_lead_id }). */
 export interface UnlockLeadRpcRaw {
-  // TODO (verify against Supabase schema): the RPC may return either of these shapes.
   success?: boolean;
   ok?: boolean;
   code?: string | null;

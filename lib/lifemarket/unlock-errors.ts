@@ -1,8 +1,13 @@
 // Parses unlock_lead RPC results. Handles both a jsonb payload with a code field
 // and a Postgres exception (error.message / error.code).
-// TODO (verify against Supabase schema): confirm which shape unlock_lead uses in production.
+// User-facing text lives in lib/lifemarket/lead-copy.ts (unlockCodes), keyed by these codes.
 
 export const UNLOCK_ERROR_CODES = [
+  'UNAUTHORIZED',
+  'SUBSCRIPTION_INACTIVE',
+  'LEAD_NOT_FOUND',
+  'NOT_A_LEAD_CATEGORY',
+  'WALLET_NOT_FOUND',
   'ALREADY_UNLOCKED',
   'EARLY_ACCESS_GOLD_PRO_ONLY',
   'INSUFFICIENT_CREDITS',
@@ -13,15 +18,7 @@ export type UnlockErrorCode = (typeof UNLOCK_ERROR_CODES)[number];
 
 export type UnlockOutcome =
   | { ok: true; alreadyUnlocked: boolean; leadId?: string }
-  | { ok: false; code: UnlockErrorCode | 'UNKNOWN'; message: string };
-
-export const UNLOCK_ERROR_MESSAGES: Record<UnlockErrorCode | 'UNKNOWN', string> = {
-  ALREADY_UNLOCKED: 'Bu talebin kilidi zaten açık.',
-  EARLY_ACCESS_GOLD_PRO_ONLY: 'Bu talep şu an yalnızca Gold Pro üyeleri için erken erişimde.',
-  INSUFFICIENT_CREDITS: 'Kredi bakiyeniz yetersiz. Lütfen kredi yükleyin.',
-  LEAD_FULL_OR_CLOSED: 'Bu talep artık dolu veya kapalı.',
-  UNKNOWN: 'Talep açılırken beklenmeyen bir hata oluştu. Lütfen tekrar deneyin.',
-};
+  | { ok: false; code: UnlockErrorCode | 'UNKNOWN' };
 
 export interface UnlockRpcError {
   code?: string | null;
@@ -64,8 +61,8 @@ export function parseUnlockResult(
       findKnownCode(error.details) ??
       findKnownCode(error.hint);
     if (code === 'ALREADY_UNLOCKED') return { ok: true, alreadyUnlocked: true, leadId };
-    if (code) return { ok: false, code, message: UNLOCK_ERROR_MESSAGES[code] };
-    return { ok: false, code: 'UNKNOWN', message: UNLOCK_ERROR_MESSAGES.UNKNOWN };
+    if (code) return { ok: false, code };
+    return { ok: false, code: 'UNKNOWN' };
   }
 
   if (data && typeof data === 'object' && !Array.isArray(data)) {
@@ -82,7 +79,7 @@ export function parseUnlockResult(
     }
     if (failed || code) {
       const resolved: UnlockErrorCode | 'UNKNOWN' = code ?? 'UNKNOWN';
-      return { ok: false, code: resolved, message: UNLOCK_ERROR_MESSAGES[resolved] };
+      return { ok: false, code: resolved };
     }
     return {
       ok: true,

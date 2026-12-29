@@ -7,7 +7,6 @@ import { getLeadCopy } from "@/lib/lifemarket/lead-copy";
 import type { UnlockOutcome } from "@/lib/lifemarket/unlock-errors";
 import { useLanguage } from "./language-provider";
 
-// TODO (verify against Supabase schema): provider_wallets key and balance column names.
 const WALLET_COLUMNS = "provider_id,credit_balance_cents";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -148,7 +147,11 @@ export default function ProLeadsPanel({ providerId }: { providerId: string | nul
                   disabled={busyId === lead.id}
                   className="rounded-full bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
                 >
-                  {busyId === lead.id ? copy.unlocking : copy.unlock}
+                  {busyId === lead.id
+                    ? copy.unlocking
+                    : lead.base_lead_fee_cents && lead.base_lead_fee_cents > 0
+                      ? `${copy.unlock} — ${formatCredits(lead.base_lead_fee_cents)}`
+                      : copy.unlock}
                 </button>
               </li>
             );

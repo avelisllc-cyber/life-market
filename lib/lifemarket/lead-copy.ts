@@ -47,7 +47,19 @@ export interface LeadCopy {
   unlocking: string;
   unlockSuccess: string;
   unlockAlreadyOpen: string;
-  unlockCodes: Record<"ALREADY_UNLOCKED" | "EARLY_ACCESS_GOLD_PRO_ONLY" | "INSUFFICIENT_CREDITS" | "LEAD_FULL_OR_CLOSED" | "UNKNOWN", string>;
+  unlockCodes: Record<
+    | "UNAUTHORIZED"
+    | "SUBSCRIPTION_INACTIVE"
+    | "LEAD_NOT_FOUND"
+    | "NOT_A_LEAD_CATEGORY"
+    | "WALLET_NOT_FOUND"
+    | "ALREADY_UNLOCKED"
+    | "EARLY_ACCESS_GOLD_PRO_ONLY"
+    | "INSUFFICIENT_CREDITS"
+    | "LEAD_FULL_OR_CLOSED"
+    | "UNKNOWN",
+    string
+  >;
   earlyAccess: (hours: number, minutes: number) => string;
   zipPrefix: string;
   sqFtUnit: string;
@@ -109,6 +121,11 @@ const EN: LeadCopy = {
   unlockSuccess: "Request opened. Your access has been enabled.",
   unlockAlreadyOpen: "This request is already unlocked; you can access it.",
   unlockCodes: {
+    UNAUTHORIZED: "Please sign in to open this request.",
+    SUBSCRIPTION_INACTIVE: "Your Pro subscription is inactive. Renew it to open requests.",
+    LEAD_NOT_FOUND: "This request no longer exists.",
+    NOT_A_LEAD_CATEGORY: "This item can't be opened as a request.",
+    WALLET_NOT_FOUND: "No credit wallet was found for your account.",
     ALREADY_UNLOCKED: "This request is already unlocked.",
     EARLY_ACCESS_GOLD_PRO_ONLY: "This request is in early access for Gold Pro members only.",
     INSUFFICIENT_CREDITS: "Your credit balance is insufficient. Please add credits.",
@@ -176,6 +193,11 @@ const ES: LeadCopy = {
   unlockSuccess: "Solicitud abierta. Tu acceso se ha activado.",
   unlockAlreadyOpen: "Esta solicitud ya está desbloqueada; puedes acceder a ella.",
   unlockCodes: {
+    UNAUTHORIZED: "Inicia sesión para abrir esta solicitud.",
+    SUBSCRIPTION_INACTIVE: "Tu suscripción Pro no está activa. Renuévala para abrir solicitudes.",
+    LEAD_NOT_FOUND: "Esta solicitud ya no existe.",
+    NOT_A_LEAD_CATEGORY: "Este elemento no se puede abrir como solicitud.",
+    WALLET_NOT_FOUND: "No se encontró una billetera de créditos para tu cuenta.",
     ALREADY_UNLOCKED: "Esta solicitud ya está desbloqueada.",
     EARLY_ACCESS_GOLD_PRO_ONLY: "Esta solicitud está en acceso anticipado solo para miembros Gold Pro.",
     INSUFFICIENT_CREDITS: "Tu saldo de créditos es insuficiente. Añade créditos.",
@@ -243,6 +265,11 @@ const ZH: LeadCopy = {
   unlockSuccess: "请求已打开，您的访问权限已开启。",
   unlockAlreadyOpen: "此请求已解锁，您可以查看。",
   unlockCodes: {
+    UNAUTHORIZED: "请登录后再打开此请求。",
+    SUBSCRIPTION_INACTIVE: "您的专家订阅未生效。请续订后再打开请求。",
+    LEAD_NOT_FOUND: "此请求已不存在。",
+    NOT_A_LEAD_CATEGORY: "此项目无法作为请求打开。",
+    WALLET_NOT_FOUND: "未找到您账户的积分钱包。",
     ALREADY_UNLOCKED: "此请求已解锁。",
     EARLY_ACCESS_GOLD_PRO_ONLY: "此请求仅对 Gold Pro 会员开放抢先访问。",
     INSUFFICIENT_CREDITS: "您的积分余额不足，请充值。",

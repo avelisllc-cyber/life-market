@@ -6179,29 +6179,31 @@ onClick={async () => {
       ) : (
         <main className="mx-auto w-full max-w-7xl space-y-10 px-4 py-8 sm:px-6">
           {/* Main customer landing hero */}
-          <section className="relative isolate overflow-hidden rounded-[32px] min-h-[520px] md:min-h-[580px]">
-            <Image
-              src="/hero-la-pro.jpg"
-              alt=""
-              fill
-              sizes="(max-width: 1280px) 100vw, 1280px"
-              className="absolute inset-0 h-full w-full object-cover object-[76%_center] pointer-events-none"
-              priority
-            />
+          <section className="relative isolate overflow-hidden rounded-[32px] md:min-h-[580px]">
+            <div className="pointer-events-none relative h-72 w-full md:absolute md:inset-0 md:h-auto">
+              <Image
+                src="/hero-la-pro.jpg"
+                alt=""
+                fill
+                sizes="(max-width: 1280px) 100vw, 1280px"
+                className="absolute inset-0 h-full w-full object-cover object-[76%_center] pointer-events-none"
+                priority
+              />
+            </div>
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.96)_0%,rgba(255,255,255,0.94)_28%,rgba(255,255,255,0.86)_44%,rgba(255,255,255,0.62)_52%,rgba(255,255,255,0)_62%)]"
+              className="pointer-events-none absolute inset-0 hidden bg-[linear-gradient(to_right,rgba(255,255,255,0.96)_0%,rgba(255,255,255,0.94)_28%,rgba(255,255,255,0.86)_44%,rgba(255,255,255,0.62)_52%,rgba(255,255,255,0)_62%)] md:block"
             />
-            <div className="relative z-10 flex min-h-[520px] md:min-h-[580px] items-center px-6 py-8 sm:px-9 lg:px-12">
+            <div className="relative z-10 flex items-center bg-white px-6 py-8 sm:px-9 md:min-h-[580px] md:bg-transparent lg:px-12">
               <div className="max-w-xl">
-                <p className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-sm font-semibold tracking-normal text-slate-700 shadow-sm backdrop-blur sm:text-base">
+                <p className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white/90 px-2.5 py-1 text-xs font-semibold leading-snug tracking-normal text-slate-700 shadow-sm backdrop-blur sm:gap-2 sm:px-3 sm:py-1.5 sm:text-sm md:text-base">
                   <span className="text-amber-500">★</span>
                   <span>Trusted Local Home Services in Los Angeles</span>
                 </p>
-                <h1 className="mt-4 max-w-xl text-3xl font-extrabold leading-[1.08] tracking-[-0.04em] text-slate-900 sm:text-4xl lg:text-[3.2rem]">
+                <h1 className="mt-4 max-w-xl break-words text-3xl font-extrabold leading-[1.08] tracking-[-0.04em] text-slate-900 sm:text-4xl lg:text-[3.2rem]">
                   Find the right pro for your home in minutes
                 </h1>
-                <p className="mt-5 max-w-xl text-sm leading-7 text-slate-600 sm:text-base sm:leading-7 md:max-w-2xl">
+                <p className="mt-5 max-w-xl text-sm leading-7 text-slate-700 sm:text-base sm:leading-7 md:max-w-2xl">
                   Compare verified local pros, clear upfront pricing, and
                   protected bookings.
                 </p>
@@ -6242,17 +6244,17 @@ onClick={async () => {
                     {displayNotice(searchNotice)}
                   </p>
                 )}
-                <div className="mt-8 flex flex-wrap items-center gap-x-5 text-sm leading-6 text-slate-600">
-                  <span>
-                    <span className="mr-1.5 text-emerald-600">✓</span>
+                <div className="mt-6 flex flex-nowrap items-center justify-between gap-2 text-[11px] font-medium leading-6 text-slate-700 sm:mt-8 sm:justify-start sm:gap-x-5 sm:text-sm">
+                  <span className="whitespace-nowrap">
+                    <span className="mr-1 text-emerald-600 sm:mr-1.5">✓</span>
                     Verified Reviews
                   </span>
-                  <span>
-                    <span className="mr-1.5 text-emerald-600">✓</span>
+                  <span className="whitespace-nowrap">
+                    <span className="mr-1 text-emerald-600 sm:mr-1.5">✓</span>
                     $1M Guarantee
                   </span>
-                  <span>
-                    <span className="mr-1.5 text-emerald-600">✓</span>
+                  <span className="whitespace-nowrap">
+                    <span className="mr-1 text-emerald-600 sm:mr-1.5">✓</span>
                     Fair Pricing
                   </span>
                 </div>

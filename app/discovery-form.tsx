@@ -9,7 +9,13 @@ import { useLanguage } from "./language-provider";
 
 type DiscoveryCategory = "roof-replacement" | "exterior-painting";
 
-const CATEGORY_IDS: DiscoveryCategory[] = ["roof-replacement", "exterior-painting"];
+// service_categories.id values in the live Supabase schema.
+const CATEGORY_IDS: Record<DiscoveryCategory, number> = {
+  "roof-replacement": 4,
+  "exterior-painting": 3,
+};
+
+const CATEGORY_OPTIONS: DiscoveryCategory[] = ["roof-replacement", "exterior-painting"];
 
 // Stored verbatim in details_json.material; labels come from lead-copy.
 const CATEGORY_MATERIALS: Record<DiscoveryCategory, string[]> = {
@@ -77,13 +83,17 @@ export default function DiscoveryForm({
         return setError(copy.errUpload);
       }
       const payload: DiscoveryLeadInput = {
-        category,
+        category_id: CATEGORY_IDS[category],
         zip_code: trimmedZip,
         details_json: { sq_ft: Math.round(sq), material, stories: floors },
         photo_urls,
       };
       const result = await createDiscoveryLead(payload);
-      if (!result.ok) return setError(copy.errSubmit);
+      if (!result.ok) {
+        if (result.code === "NOT_CONFIGURED") return setError(copy.errNotConfigured);
+        if (result.code === "LOGIN_REQUIRED") return setError(copy.errLoginRequired);
+        return setError(copy.errSubmit);
+      }
       onSubmitted?.(result.id);
       onClose();
     } catch {
@@ -105,7 +115,7 @@ export default function DiscoveryForm({
         <label className="block text-sm font-semibold text-slate-800">
           {copy.categoryLabel}
           <select value={category} onChange={(e) => { setCategory(e.target.value as DiscoveryCategory); setMaterial(""); }} className={inputClass}>
-            {CATEGORY_IDS.map((id) => (
+            {CATEGORY_OPTIONS.map((id) => (
               <option key={id} value={id}>{copy.categories[id]}</option>
             ))}
           </select>

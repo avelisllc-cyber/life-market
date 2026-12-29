@@ -8,6 +8,7 @@ import { getSupabaseClient } from '@/lib/supabase/client';
 import { loadBookings } from '@/lib/dataService';
 import { useAdminAccess } from './admin-access-provider';
 import { useLanguage } from './language-provider';
+import LanguageSwitcher from './language-switcher';
 import { isLegacyDemoBooking } from '@/lib/lifemarket/booking-display';
 
 interface LocalBooking {
@@ -280,6 +281,11 @@ export default function HeaderActions() {
           isMenuOpen ? 'visible opacity-100' : 'invisible pointer-events-none opacity-0'
         }`}
       >
+        <div className="px-3 pb-2 pt-1 md:hidden">
+          <p className="pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">{t('Language')}</p>
+          <LanguageSwitcher />
+        </div>
+        <div className="my-2 border-t border-slate-100 md:hidden" />
         <div className="flex items-center justify-between px-3 pb-2 pt-1">
           <p className="text-sm font-extrabold text-slate-900">{t('Menu')}</p>
           <button

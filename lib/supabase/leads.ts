@@ -11,6 +11,7 @@ export const LEAD_PUBLIC_COLUMNS = [
   'details_json',
   'photo_urls',
   'unlock_count',
+  'base_lead_fee_cents',
   'gold_only_until',
   'status',
   'created_at',
@@ -23,6 +24,7 @@ export interface LeadPublicRow {
   details_json: Record<string, unknown> | null;
   photo_urls: string[] | null;
   unlock_count: number;
+  base_lead_fee_cents?: number | null;
   gold_only_until: string | null;
   status: string;
   created_at: string;
@@ -97,32 +99,32 @@ export function formatSupabaseError(
 
 export type CreateDiscoveryLeadResult =
   | { ok: true; id: string }
-  | { ok: false; message: string };
+  | { ok: false; code: 'NOT_CONFIGURED' | 'LOGIN_REQUIRED' | 'SUBMIT_FAILED' };
 
-/**
- * Submits a discovery form to the leads table.
- * TODO (verify against Supabase schema): confirm table name, required columns, and RLS insert policy.
- */
+/** Submits a discovery form to the leads table. UI maps the failure code to lead-copy. */
 export async function createDiscoveryLead(input: DiscoveryLeadInput): Promise<CreateDiscoveryLeadResult> {
   const supabase = getSupabaseClient();
-  if (!supabase) return { ok: false, message: 'Supabase is not configured.' };
+  if (!supabase) return { ok: false, code: 'NOT_CONFIGURED' };
 
   const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) return { ok: false, message: 'Talep göndermek için lütfen giriş yapın.' };
+  if (!authData.user) return { ok: false, code: 'LOGIN_REQUIRED' };
 
   const { data, error } = await supabase
     .from('leads')
     .insert({
-      category: input.category,
+      category_id: input.category_id,
       zip_code: input.zip_code,
       details_json: input.details_json,
       photo_urls: input.photo_urls,
-      customer_id: authData.user.id, // TODO (verify against Supabase schema): column name
+      customer_id: authData.user.id,
     })
     .select('id')
     .single();
 
-  if (error) return { ok: false, message: error.message };
+  if (error) {
+    console.error(formatSupabaseError('leads', error));
+    return { ok: false, code: 'SUBMIT_FAILED' };
+  }
   return { ok: true, id: String((data as { id: unknown }).id) };
 }
 
@@ -130,7 +132,7 @@ export async function createDiscoveryLead(input: DiscoveryLeadInput): Promise<Cr
 export async function unlockLead(leadId: string): Promise<UnlockOutcome> {
   const supabase = getSupabaseClient();
   if (!supabase) {
-    return { ok: false, code: 'UNKNOWN', message: 'Supabase is not configured.' };
+    return { ok: false, code: 'UNKNOWN' };
   }
 
   const { data, error } = await supabase.rpc('unlock_lead', { p_lead_id: leadId });
