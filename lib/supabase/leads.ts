@@ -139,30 +139,38 @@ export async function unlockLead(leadId: string): Promise<UnlockOutcome> {
   return parseUnlockResult(data, error, leadId);
 }
 
-// TODO (verify bucket name & RLS policies in Supabase): bucket must allow authenticated uploads.
-// Public URLs require a public bucket; switch to signed URLs if photos must stay private.
-const LEAD_PHOTO_BUCKET = 'lead-photos';
 const MAX_LEAD_PHOTOS = 10;
 
-/** Uploads image files to the lead-photos bucket and returns their URLs for photo_urls. */
-export async function uploadLeadPhotos(files: File[]): Promise<string[]> {
+/**
+ * Uploads photos for an existing lead via /api/leads/[id]/photos. The server validates
+ * and sanitizes each image, stores it in a private bucket and returns signed URLs.
+ * Returns the storage paths (for later re-signing) and the signed URLs (for display).
+ */
+export async function uploadLeadPhotos(
+  leadId: string,
+  files: File[],
+): Promise<{ path: string; signedUrl: string | null }[]> {
   const supabase = getSupabaseClient();
   if (!supabase) throw new Error('Supabase is not configured.');
   if (files.length > MAX_LEAD_PHOTOS) throw new Error(`Up to ${MAX_LEAD_PHOTOS} photos are allowed.`);
 
-  const { data: authData } = await supabase.auth.getUser();
-  if (!authData.user) throw new Error('Sign in to upload photos.');
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) throw new Error('Sign in to upload photos.');
 
-  const urls: string[] = [];
-  for (const file of files) {
-    if (!file.type.startsWith('image/')) throw new Error('Only image files can be uploaded.');
-    const ext = (file.name.split('.').pop() ?? '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-    const path = `${authData.user.id}/${crypto.randomUUID()}.${ext}`;
-    const { error } = await supabase.storage
-      .from(LEAD_PHOTO_BUCKET)
-      .upload(path, file, { contentType: file.type, upsert: false });
-    if (error) throw new Error(error.message);
-    urls.push(supabase.storage.from(LEAD_PHOTO_BUCKET).getPublicUrl(path).data.publicUrl);
+  const formData = new FormData();
+  for (const file of files) formData.append('photos', file);
+
+  const response = await fetch(`/api/leads/${encodeURIComponent(leadId)}/photos`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+    body: formData,
+  });
+  const payload = (await response.json().catch(() => null)) as
+    | { photos?: { path: string; signedUrl: string | null }[]; error?: string }
+    | null;
+  if (!response.ok || !payload?.photos) {
+    throw new Error(payload?.error ?? 'Photo upload failed.');
   }
-  return urls;
+  return payload.photos;
 }

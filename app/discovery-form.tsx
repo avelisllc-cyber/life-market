@@ -42,6 +42,7 @@ export default function DiscoveryForm({
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [pendingLeadId, setPendingLeadId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const previews = useMemo(() => photoFiles.map((file) => URL.createObjectURL(file)), [photoFiles]);
@@ -76,25 +77,35 @@ export default function DiscoveryForm({
 
     setSubmitting(true);
     try {
-      let photo_urls: string[];
-      try {
-        photo_urls = await uploadLeadPhotos(photoFiles);
-      } catch {
-        return setError(copy.errUpload);
+      // Reuse the lead from a previous attempt so a photo retry does not create a duplicate.
+      let leadId = pendingLeadId;
+      if (!leadId) {
+        const payload: DiscoveryLeadInput = {
+          category_id: CATEGORY_IDS[category],
+          zip_code: trimmedZip,
+          details_json: { sq_ft: Math.round(sq), material, stories: floors },
+          // Photos are attached after the lead exists (see uploadLeadPhotos below).
+          photo_urls: [],
+        };
+        const result = await createDiscoveryLead(payload);
+        if (!result.ok) {
+          if (result.code === "NOT_CONFIGURED") return setError(copy.errNotConfigured);
+          if (result.code === "LOGIN_REQUIRED") return setError(copy.errLoginRequired);
+          return setError(copy.errSubmit);
+        }
+        leadId = result.id;
+        setPendingLeadId(leadId);
       }
-      const payload: DiscoveryLeadInput = {
-        category_id: CATEGORY_IDS[category],
-        zip_code: trimmedZip,
-        details_json: { sq_ft: Math.round(sq), material, stories: floors },
-        photo_urls,
-      };
-      const result = await createDiscoveryLead(payload);
-      if (!result.ok) {
-        if (result.code === "NOT_CONFIGURED") return setError(copy.errNotConfigured);
-        if (result.code === "LOGIN_REQUIRED") return setError(copy.errLoginRequired);
-        return setError(copy.errSubmit);
+      if (photoFiles.length > 0) {
+        try {
+          await uploadLeadPhotos(leadId, photoFiles);
+        } catch {
+          // Lead is kept; the user can press submit again to retry the photo upload.
+          return setError(copy.errUpload);
+        }
       }
-      onSubmitted?.(result.id);
+      setPendingLeadId(null);
+      onSubmitted?.(leadId);
       onClose();
     } catch {
       setError(copy.errSubmit);

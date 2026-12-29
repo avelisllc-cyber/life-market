@@ -10,6 +10,7 @@ export interface LeadPublic {
   details_json: Record<string, unknown> | null;
   photo_urls: string[] | null;
   unlock_count: number;
+  base_lead_fee_cents?: number | null;
   gold_only_until: string | null;
   status: string;
   created_at: string;
