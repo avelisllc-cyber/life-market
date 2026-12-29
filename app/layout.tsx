@@ -40,7 +40,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${inter.variable} ${plusJakartaSans.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-slate-50 text-slate-900 antialiased">
+      <body className="flex min-h-full flex-col overflow-x-clip bg-slate-50 text-slate-900 antialiased">
         <LanguageProvider>
         <PlatformNotices />
         <Suspense

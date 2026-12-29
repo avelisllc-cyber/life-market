@@ -15,8 +15,8 @@ function closeOverlaysForHome(event: MouseEvent<HTMLAnchorElement>) {
 
 export default function SiteHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 shadow-[0_4px_20px_-14px_rgba(15,23,42,0.28)] backdrop-blur-xl">
-      <div className="mx-auto flex min-h-[68px] w-full max-w-7xl items-center justify-between gap-2 px-3 md:h-[68px] sm:gap-4 sm:px-6">
+    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 pt-[max(env(safe-area-inset-top,0px),28px)] shadow-[0_4px_20px_-14px_rgba(15,23,42,0.28)] backdrop-blur-xl">
+      <div className="mx-auto flex min-h-[68px] w-full max-w-7xl min-w-0 items-center justify-between gap-2 px-3 md:h-[68px] sm:gap-4 sm:px-6">
         <Link href="/" onClick={closeOverlaysForHome} className="flex min-w-0 flex-1 items-center gap-0" aria-label="Life Market — home">
           <div className="h-16 w-16 md:h-20 md:w-20 shrink-0 flex items-center justify-center overflow-visible">
             <img src="/images/life-market-mark.png" alt="Life Market" className="h-full w-full object-contain scale-[1.5]" />
@@ -27,15 +27,16 @@ export default function SiteHeader() {
                 Life Market
               </span>
               <span className="inline-flex shrink-0 whitespace-nowrap rounded-full border border-emerald-100 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-800 sm:text-[11px] md:text-[9px] md:px-2">
-                California
+                <span className="sm:hidden">LA</span>
+                <span className="hidden sm:inline">Los Angeles</span>
               </span>
             </span>
-            <span className="block min-w-0 text-[10px] font-medium tracking-[0.055em] text-slate-500 sm:text-xs md:text-[10px]">
+            <span className="block min-w-0 max-w-full truncate text-[10px] font-medium tracking-[0.055em] text-slate-500 sm:text-xs md:text-[10px]">
               Local Home Services
             </span>
           </span>
         </Link>
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <div className="hidden md:block">
             <LanguageSwitcher />
           </div>

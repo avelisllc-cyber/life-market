@@ -925,6 +925,11 @@ export const translations = [
   ["Registration submitted", "Solicitud enviada", "申请已提交"],
   ["Pending Verification", "Verificación pendiente", "等待审核"],
   [
+    "Your application is under review. We'll notify you once it's verified.",
+    "Tu solicitud está en revisión. Te avisaremos cuando sea verificada.",
+    "您的申请正在审核中。审核通过后我们将通知您。",
+  ],
+  [
     "Step 1 — Business & Service Details",
     "Paso 1 — Datos del negocio y servicio",
     "第 1 步 — 企业和服务详情",

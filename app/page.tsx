@@ -978,6 +978,9 @@ function readCustomerReviews(): CustomerReview[] {
   });
 }
 
+// Saved Addresses UI is hidden for now. Set to true to render it again.
+const SHOW_SAVED_ADDRESSES = false;
+
 function readNotifications(): LifeMarketNotification[] {
   removeProofNotificationsFromStorage("life-market-notifications");
   return filterProofNotifications(
@@ -1872,6 +1875,9 @@ export default function HomePage() {
     () => new Set<string>(),
   );
   const [jobsExpandedAll, setJobsExpandedAll] = useState(false);
+  const [expandedBookingId, setExpandedBookingId] = useState<string | null>(
+    null,
+  );
   const [bookingReview, setBookingReview] = useState<{
     booking: LocalBooking;
     holdExpiresAt: string;
@@ -3315,6 +3321,15 @@ export default function HomePage() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isBookingOpen, isStorefrontOpen, isBookingsOpen, confirmedBooking]);
+
+  useEffect(() => {
+    if (!isBookingsOpen) return;
+    document.body.classList.add("overflow-hidden");
+    bookingsDrawerRef.current?.scrollTo({ top: 0 });
+    return () => {
+      document.body.classList.remove("overflow-hidden");
+    };
+  }, [isBookingsOpen]);
 
   const searchTerms = serviceSearch
     .toLowerCase()
@@ -7566,7 +7581,7 @@ onClick={async () => {
           />
           <aside
             ref={bookingsDrawerRef}
-            className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto bg-white shadow-xl"
+            className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto overscroll-contain bg-white shadow-xl"
           >
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
               <div>
@@ -7716,6 +7731,7 @@ onClick={async () => {
                           )}
                         </div>
                       </section>
+                      {SHOW_SAVED_ADDRESSES && (
                       <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                         <h3 className="font-bold text-slate-900">
                           {t("Saved Addresses")}
@@ -7858,6 +7874,7 @@ onClick={async () => {
                           </button>
                         </form>
                       </section>
+                      )}
                     </>
                   )}
                 </>
@@ -7891,7 +7908,7 @@ onClick={async () => {
                   </Link>
                 </div>
               ) : (
-                <div className="space-y-6">
+                <div className="space-y-8">
                   {myBookings.map((booking, index) => (
                     <article
                       key={booking.id || booking.code || `booking-${index}`}
@@ -7907,10 +7924,12 @@ onClick={async () => {
                           ? -1
                           : undefined
                       }
-                      className={`px-5 py-5 sm:px-6 sm:py-6 rounded-2xl overflow-hidden box-border min-w-0 scroll-mt-24 bg-white border shadow-sm ${
+                      className={`px-5 py-5 sm:px-6 sm:py-6 rounded-xl overflow-hidden box-border min-w-0 scroll-mt-24 bg-white border border-slate-300 shadow-sm ${
                         notificationBooking?.code === booking.code
                           ? "border-emerald-500 ring-2 ring-emerald-200"
-                          : "border-slate-200/90"
+                          : expandedBookingId === (booking.id || booking.code)
+                            ? "border-orange-300 ring-1 ring-orange-200"
+                            : "border-slate-300"
                       }`}
                     >
                       <div className="space-y-4">
@@ -7922,7 +7941,8 @@ onClick={async () => {
                             </p>
                             <button
                               type="button"
-                              onClick={() => {
+                              onClick={(event) => {
+                                event.stopPropagation();
                                 void navigator.clipboard
                                   .writeText(booking.code)
                                   .then(() => setStatusMsg(`Copied ${booking.code}`))
@@ -7946,15 +7966,61 @@ onClick={async () => {
                             {known(booking.status)}
                           </span>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const key = booking.id || booking.code;
+                            setExpandedBookingId((current) =>
+                              current === key ? null : key,
+                            );
+                          }}
+                          aria-expanded={expandedBookingId === (booking.id || booking.code)}
+                          className="group flex w-full items-center justify-between gap-3 min-w-0 rounded-xl text-left"
+                        >
+                          <span className="min-w-0 truncate text-sm font-bold text-slate-900">
+                            {(() => {
+                              const isConfirmedDate =
+                                booking.status === "Confirmed" && Boolean(booking.acceptedDate);
+                              const dateLabel = known(
+                                formatDate(
+                                  isConfirmedDate ? booking.acceptedDate ?? booking.date : booking.date,
+                                  locale,
+                                ),
+                              );
+                              const slotLabel = known(
+                                timeSlotLabel(
+                                  isConfirmedDate
+                                    ? booking.acceptedTimeSlot ?? booking.timeSlot
+                                    : booking.timeSlot,
+                                ),
+                              );
+                              return [booking.providerName, dateLabel, slotLabel, booking.customerZip]
+                                .filter(Boolean)
+                                .join(" • ");
+                            })()}
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-600 transition-colors group-hover:bg-orange-100 group-hover:text-orange-700">
+                            {expandedBookingId === (booking.id || booking.code)
+                              ? t("Hide details")
+                              : t("View details")}
+                            <span
+                              aria-hidden="true"
+                              className={`inline-block transition-transform ${
+                                expandedBookingId === (booking.id || booking.code)
+                                  ? "rotate-180"
+                                  : ""
+                              }`}
+                            >
+                              <svg viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5" aria-hidden="true"><path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" /></svg>
+                            </span>
+                          </span>
+                        </button>
+                        {expandedBookingId === (booking.id || booking.code) && (
+                        <>
                         <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
-                          <div className="min-w-0">
-                            <h3 className="font-bold text-slate-900">
-                              {booking.providerName}
-                            </h3>
-                            <p className="text-xs text-slate-500">
-                              {booking.businessName}
-                            </p>
-                          </div>
+                          <p className="text-xs text-slate-500">
+                            {booking.businessName}
+                          </p>
                           <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
                             {(() => {
                               const bookingPro = providers.find(
@@ -7979,14 +8045,6 @@ onClick={async () => {
                             })()}
                           </div>
                         </div>
-                        <p className="mt-1 text-xs text-slate-700">
-                          {booking.status === "Confirmed" && booking.acceptedDate
-                            ? `${known(formatDate(booking.acceptedDate, locale))} · ${known(timeSlotLabel(booking.acceptedTimeSlot ?? booking.timeSlot))}`
-                            : `${known(formatDate(booking.date, locale))} · ${known(timeSlotLabel(booking.timeSlot))}`}
-                          {booking.customerZip && (
-                            <> · {booking.customerZip}</>
-                          )}
-                        </p>
                         {booking.paymentMode === "preview" && (
                           <p className="mt-1 text-xs font-semibold text-amber-700">
                             {t("Test booking — no payment or payout")}
@@ -8138,7 +8196,11 @@ onClick={async () => {
                             compact
                           />
                         </section>
+                        </>
+                        )}
                     </div>
+                    {expandedBookingId === (booking.id || booking.code) && (
+                    <>
                     {(
                       booking.status === "Confirmed" ||
                       booking.status === "Pending confirmation"
@@ -8300,6 +8362,8 @@ onClick={async () => {
                           </p>
                         </div>
                       </section>
+                    )}
+                    </>
                     )}
                   </article>
                 ))}

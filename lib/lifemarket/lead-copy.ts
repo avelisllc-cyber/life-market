@@ -64,6 +64,11 @@ export interface LeadCopy {
   zipPrefix: string;
   sqFtUnit: string;
   storiesUnit: string;
+  requestReceived: string;
+  requestReceivedBody: string;
+  requestNumber: (code: string) => string;
+  done: string;
+  sendAnother: string;
 }
 
 const EN: LeadCopy = {
@@ -136,6 +141,11 @@ const EN: LeadCopy = {
   zipPrefix: "ZIP",
   sqFtUnit: "sq ft",
   storiesUnit: "stories",
+  requestReceived: "Request Received",
+  requestReceivedBody: "Your request has been submitted. Matching Los Angeles pros will be notified shortly.",
+  requestNumber: (code) => `Request No.: ${code}`,
+  done: "Done",
+  sendAnother: "Send Another Request",
 };
 
 const ES: LeadCopy = {
@@ -208,6 +218,11 @@ const ES: LeadCopy = {
   zipPrefix: "ZIP",
   sqFtUnit: "sq ft",
   storiesUnit: "pisos",
+  requestReceived: "Solicitud recibida",
+  requestReceivedBody: "Tu solicitud ha sido enviada. Los profesionales de Los Ángeles compatibles serán notificados en breve.",
+  requestNumber: (code) => `Nº de solicitud: ${code}`,
+  done: "Listo",
+  sendAnother: "Enviar otra solicitud",
 };
 
 const ZH: LeadCopy = {
@@ -280,6 +295,11 @@ const ZH: LeadCopy = {
   zipPrefix: "邮编",
   sqFtUnit: "平方英尺",
   storiesUnit: "层",
+  requestReceived: "请求已收到",
+  requestReceivedBody: "您的请求已提交。洛杉矶匹配的专家将很快收到通知。",
+  requestNumber: (code) => `请求编号：${code}`,
+  done: "完成",
+  sendAnother: "发送另一个请求",
 };
 
 const LEAD_COPY: Record<Language, LeadCopy> = { en: EN, es: ES, zh: ZH };

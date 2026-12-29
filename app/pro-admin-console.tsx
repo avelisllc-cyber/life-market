@@ -890,6 +890,7 @@ export default function ProAdminConsole() {
                 <div className="py-10 text-center">
                   <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-2xl">✓</div>
                   <h3 className="mt-4 text-xl font-extrabold">{t("Registration submitted")}</h3>
+                  <p className="mt-2 text-sm font-semibold text-emerald-800">{t("Your application is under review. We'll notify you once it's verified.")}</p>
                   <p className="mt-2 text-sm text-slate-600">Your application is <b>{t("Pending Verification")}</b> and will appear in the Admin Console review queue when synced.</p>
                   {notice && <p role="status" className="mx-auto mt-4 max-w-lg rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{notice}</p>}
                   <button type="button" onClick={closeOnboarding} className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white">{t("Close")}</button>

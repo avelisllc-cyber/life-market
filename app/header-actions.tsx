@@ -214,7 +214,7 @@ export default function HeaderActions() {
   }
 
   return (
-    <div className="relative flex shrink-0 items-center gap-1 sm:gap-2" ref={menuRef}>
+    <div className="relative flex shrink-0 items-center gap-1.5 sm:gap-2" ref={menuRef}>
       <button
         type="button"
         onClick={focusSearch}
@@ -270,14 +270,14 @@ export default function HeaderActions() {
           type="button"
           aria-label={t('Close menu')}
           onClick={closeMenu}
-          className="fixed inset-x-0 bottom-0 top-[68px] z-[39] bg-slate-950/30"
+          className="fixed inset-x-0 bottom-0 top-[calc(68px+max(env(safe-area-inset-top,0px),28px))] z-[39] bg-slate-950/30"
         />
       )}
       <div
         role="menu"
         aria-label={t('Main menu')}
         aria-hidden={!isMenuOpen}
-        className={`fixed right-0 top-[68px] z-50 h-[calc(100dvh-68px)] w-full max-w-sm overflow-y-auto border-l border-slate-200 bg-white p-3 shadow-2xl transition-opacity duration-200 ${
+        className={`fixed right-0 top-[calc(68px+max(env(safe-area-inset-top,0px),28px))] z-50 h-[calc(100dvh-68px-max(env(safe-area-inset-top,0px),28px))] w-full max-w-sm overflow-y-auto border-l border-slate-200 bg-white p-3 shadow-2xl transition-opacity duration-200 ${
           isMenuOpen ? 'visible opacity-100' : 'invisible pointer-events-none opacity-0'
         }`}
       >

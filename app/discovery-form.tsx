@@ -43,6 +43,7 @@ export default function DiscoveryForm({
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [pendingLeadId, setPendingLeadId] = useState<string | null>(null);
+  const [submittedLeadId, setSubmittedLeadId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const previews = useMemo(() => photoFiles.map((file) => URL.createObjectURL(file)), [photoFiles]);
@@ -106,12 +107,40 @@ export default function DiscoveryForm({
       }
       setPendingLeadId(null);
       onSubmitted?.(leadId);
-      onClose();
+      setSubmittedLeadId(leadId);
     } catch {
       setError(copy.errSubmit);
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function resetForm() {
+    setCategory("roof-replacement");
+    setZip("");
+    setSqFt("");
+    setMaterial("");
+    setStories("1");
+    setPhotoFiles([]);
+    setError("");
+    setSubmittedLeadId(null);
+  }
+
+  if (submittedLeadId) {
+    return (
+      <div role="dialog" aria-modal="true" aria-labelledby="discovery-success-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 text-center shadow-xl">
+          <div aria-hidden="true" className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-2xl font-bold text-emerald-700">✓</div>
+          <h2 id="discovery-success-title" className="text-lg font-bold text-slate-900">{copy.requestReceived}</h2>
+          <p className="text-sm text-slate-600">{copy.requestReceivedBody}</p>
+          <p className="text-xs font-semibold text-slate-500">{copy.requestNumber(submittedLeadId.slice(0, 8).toUpperCase())}</p>
+          <div className="flex justify-center gap-2 pt-2">
+            <button type="button" onClick={resetForm} className="rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">{copy.sendAnother}</button>
+            <button type="button" onClick={() => { resetForm(); onClose(); }} className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800">{copy.done}</button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   const inputClass = "mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm";
