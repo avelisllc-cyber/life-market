@@ -56,7 +56,18 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
     .select('id, customer_id, photo_urls')
     .eq('id', leadId)
     .maybeSingle();
-  if (leadError || !lead) {
+  if (leadError) {
+    console.error('[leads/photos] lead lookup failed', {
+      leadId,
+      code: leadError.code,
+      message: leadError.message,
+      details: leadError.details,
+      hint: leadError.hint,
+    });
+    return NextResponse.json({ error: 'Could not load lead.' }, { status: 500 });
+  }
+  if (!lead) {
+    console.warn('[leads/photos] lead not found', { leadId, userId });
     return NextResponse.json({ error: 'Lead not found.' }, { status: 404 });
   }
   if (lead.customer_id !== userId) {

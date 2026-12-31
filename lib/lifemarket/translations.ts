@@ -2338,6 +2338,100 @@ export const translations = [
     "Hola {providerName},\n\nEl cliente ha pagado la reserva de Life Market {bookingCode}.\n\nServicio: {service}\nFecha del servicio: {serviceDate}\nCliente: {customerName} ({customerEmail})\nTotal: {totalAmount}\n\nLa reserva está confirmada. Coordinar el horario y los detalles del servicio a través de los mensajes de Life Market. Mantén toda comunicación y el pago dentro de Life Market para proteger tu cobertura.\n\nLos pagos se gestionan por separado según los términos de la reserva y no son transferencias automáticas.\n\n— Life Market, operado por Avelis LLC",
     "您好 {providerName},\n\n客户已支付 Life Market 预约 {bookingCode} 的款项。\n\n服务：{service}\n服务日期：{serviceDate}\n客户：{customerName} ({customerEmail})\n总额：{totalAmount}\n\n预约已确认。请通过 Life Market 消息协调时间和服务细节。所有沟通和付款请在 Life Market 内进行，以保障您的权益。\n\n专家款项按预约条款单独处理，不会自动转账。\n\n— Life Market，由 Avelis LLC 运营",
   ],
+  ["Skip", "Omitir", "跳过"],
+  ["Get started", "Comenzar", "开始使用"],
+  ["Life Market logo", "Logotipo de Life Market", "Life Market 标志"],
+  ["Onboarding pages", "Páginas de introducción", "引导页"],
+  ["Go to step {step}", "Ir al paso {step}", "前往第 {step} 步"],
+  ["Step {current} of {total}", "Paso {current} de {total}", "第 {current} 步，共 {total} 步"],
+  ["Local home services", "Servicios locales para el hogar", "本地家庭服务"],
+  [
+    "Find trusted help in your neighborhood",
+    "Encuentra ayuda de confianza en tu vecindario",
+    "在您附近找到值得信赖的帮手",
+  ],
+  [
+    "Browse cleaning, HVAC, plumbing, electrical, handyman and junk removal pros across Los Angeles.",
+    "Explora profesionales de limpieza, climatización, plomería, electricidad, reparaciones y retiro de desechos en Los Ángeles.",
+    "浏览洛杉矶的清洁、暖通、水管、电工、家居维修和垃圾清运专家。",
+  ],
+  ["Verified pros", "Profesionales verificados", "已审核专家"],
+  [
+    "Verified pros, with status you can follow",
+    "Profesionales verificados, con un estado que puedes seguir",
+    "经过审核的专家，进度清晰可查",
+  ],
+  [
+    "Every Pro is checked before listing. Track your booking from request to completion in one place.",
+    "Cada profesional se verifica antes de publicarse. Sigue tu reserva desde la solicitud hasta la finalización en un solo lugar.",
+    "每位专家在上架前都经过审核。从提交请求到完成服务，都可在一处追踪预约。",
+  ],
+  [
+    "Transparent & guaranteed",
+    "Transparente y garantizado",
+    "透明且有保障",
+  ],
+  [
+    "Clear pricing and a satisfaction guarantee",
+    "Precios claros y garantía de satisfacción",
+    "价格清晰，服务有满意保障",
+  ],
+  [
+    "See the price and fees upfront, with a guarantee that backs every completed job.",
+    "Consulta el precio y las tarifas por adelantado, con una garantía que respalda cada trabajo completado.",
+    "提前查看价格和费用，并为每项已完成的工作提供保障。",
+  ],
+  ["Trusted Local Pros", "Profesionales locales de confianza", "值得信赖的本地专家"],
+  ["Verified Reviews", "Reseñas verificadas", "已验证评价"],
+  ["Fair Pricing", "Precios justos", "合理定价"],
+
+  ["Find Local Pros Fast", "Encuentra profesionales locales rápidamente", "快速找到本地专家"],
+  [
+    "Browse nearby pros for home cleaning, AC, plumbing, and electrical work.",
+    "Explora profesionales cercanos para limpieza del hogar, aire acondicionado, plomería y electricidad.",
+    "浏览附近的专家，涵盖家庭清洁、空调、水管和电工服务。",
+  ],
+  ["Easy Tracking", "Seguimiento sencillo", "轻松追踪"],
+  ["Track Your Status Easily", "Sigue el estado de tus servicios fácilmente", "轻松跟踪您的状态"],
+  [
+    "Manage your requests, approvals, and appointment updates from one screen.",
+    "Gestiona tus solicitudes, aprobaciones y actualizaciones de citas desde una sola pantalla.",
+    "在一个屏幕中管理您的请求、确认和预约更新。",
+  ],
+  ["Verified & Transparent", "Verificado y transparente", "已核验且透明"],
+  [
+    "Verified Pros and Transparent Pricing",
+    "Profesionales verificados y precios transparentes",
+    "已核验专家与透明价格",
+  ],
+  [
+    "Get clear information on home services in Los Angeles with no hidden fees.",
+    "Obtén información clara sobre servicios para el hogar en Los Ángeles, sin cargos ocultos.",
+    "获取洛杉矶家庭服务的清晰信息，没有隐藏费用。",
+  ],
+  [
+    "Track Your Booking Status",
+    "Sigue el estado de cada reserva",
+    "跟踪您的预约状态",
+  ],
+  [
+    "Follow each booking from Pro confirmation to completion in My Bookings.",
+    "Sigue cada reserva desde la confirmación del profesional hasta su finalización en Mis reservas.",
+    "在“我的预约”中查看每项预约从专家确认到完成的全过程。",
+  ],
+  [
+    "Los Angeles Pros, Fees Shown Upfront",
+    "Profesionales de Los Ángeles, tarifas visibles desde el inicio",
+    "洛杉矶专家，费用提前透明展示",
+  ],
+  [
+    "Book verified LA pros on Life Market and see the total before you pay.",
+    "Reserva profesionales verificados de Los Ángeles en Life Market y revisa el total antes de pagar.",
+    "通过 Life Market 预约经过核验的洛杉矶专家，付款前即可查看总价。",
+  ],
+  ["Home", "Inicio", "首页"],
+  ["Bookings", "Reservas", "预约"],
+  ["Saved", "Guardados", "收藏"],
 ] as const;
 
 export type TranslationKey = (typeof translations)[number][0];
