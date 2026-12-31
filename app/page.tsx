@@ -3331,6 +3331,18 @@ export default function HomePage() {
     };
   }, [isBookingsOpen]);
 
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("life-market:bookings-state", { detail: { open: isBookingsOpen } }));
+  }, [isBookingsOpen]);
+
+  useEffect(() => {
+    function closeBookingsFromNav() {
+      setIsBookingsOpen(false);
+    }
+    window.addEventListener("life-market:close-bookings", closeBookingsFromNav);
+    return () => window.removeEventListener("life-market:close-bookings", closeBookingsFromNav);
+  }, []);
+
   const searchTerms = serviceSearch
     .toLowerCase()
     .trim()
@@ -4921,6 +4933,13 @@ export default function HomePage() {
         review.service.trim(),
     )
     .slice(0, 3);
+  const hasActiveFilters =
+    selectedCategory !== "all" ||
+    Boolean(zipFilter) ||
+    Boolean(areaFilter) ||
+    hasSearchedZip ||
+    Object.values(serviceSearches).some((value) => Boolean(value?.trim())) ||
+    Object.values(searchDraftKeywords).some((value) => Boolean(value?.trim()));
   const activeFilterParts = [
     selectedCategory !== "all"
       ? known(categoryById(selectedCategory).name)
@@ -6270,15 +6289,15 @@ onClick={async () => {
                 <div className="mt-6 flex flex-nowrap items-center justify-between gap-2 text-[11px] font-medium leading-6 text-slate-700 sm:mt-8 sm:justify-start sm:gap-x-5 sm:text-sm">
                   <span className="whitespace-nowrap">
                     <span className="mr-1 text-emerald-600 sm:mr-1.5">✓</span>
-                    Verified Reviews
+                    {t('Verified Reviews')}
                   </span>
                   <span className="whitespace-nowrap">
                     <span className="mr-1 text-emerald-600 sm:mr-1.5">✓</span>
-                    $1M Guarantee
+                    {t('Trusted Local Pros')}
                   </span>
                   <span className="whitespace-nowrap">
                     <span className="mr-1 text-emerald-600 sm:mr-1.5">✓</span>
-                    Fair Pricing
+                    {t('Fair Pricing')}
                   </span>
                 </div>
               </div>
@@ -6302,33 +6321,24 @@ onClick={async () => {
 
           {/* Top 6 categories */}
           <section id="categories" className="scroll-mt-24">
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <h2 className="text-2xl font-bold tracking-tight">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-2 max-sm:flex max-sm:items-center max-sm:justify-between max-sm:gap-3">
+              <div className="min-w-0 flex-1 max-sm:contents">
+                <h2 className="text-2xl font-bold tracking-tight max-sm:min-w-0 max-sm:flex-1">
                   {t("Categories")}
                 </h2>
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-slate-500 max-sm:order-last max-sm:basis-full">
                   {t("Choose a category and search by ZIP code to find pros.")}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (selectedCategory === "all") clearSearchFilters();
-                  else {
-                    setSelectedCategory("all");
-                    setHasSearchedZip(false);
-                  }
-                }}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                  selectedCategory === "all"
-                    ? "bg-emerald-600 text-white"
-                    : "border border-slate-300 bg-white text-slate-700 hover:border-emerald-400 hover:text-emerald-700"
-                }`}
-                aria-pressed={selectedCategory === "all"}
-              >
-                {t("All Services")}
-              </button>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearSearchFilters}
+                  className="shrink-0 max-sm:shrink-0 whitespace-nowrap rounded-full border border-orange-600 bg-orange-500 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 focus-visible:ring-offset-2"
+                >
+                  {t("Clear filters")}
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -6512,7 +6522,7 @@ onClick={async () => {
             <button
               type="button"
               onClick={() => setDiscoveryOpen(true)}
-              className="rounded-full bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+              className="max-sm:mx-auto rounded-full bg-emerald-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
             >
               {getLeadCopy(language).openDiscovery}
             </button>
@@ -7581,7 +7591,7 @@ onClick={async () => {
           />
           <aside
             ref={bookingsDrawerRef}
-            className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto overscroll-contain bg-white shadow-xl"
+            className="absolute right-0 top-0 h-full w-full max-w-xl overflow-y-auto overscroll-contain bg-white pb-[calc(96px+env(safe-area-inset-bottom,0px))] shadow-xl md:pb-0"
           >
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
               <div>

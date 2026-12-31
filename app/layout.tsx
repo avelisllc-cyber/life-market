@@ -5,6 +5,8 @@ import AdminAwareShell from "./admin-aware-shell";
 import LanguageProvider from "./language-provider";
 import SiteFooter from "./site-footer";
 import PlatformNotices from "./platform-notices";
+import OnboardingFlow from "./onboarding-flow";
+import MobileBottomNav from "./mobile-bottom-nav";
 import "./globals.css";
 
 const inter = Inter({
@@ -40,8 +42,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${inter.variable} ${plusJakartaSans.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col overflow-x-clip bg-slate-50 text-slate-900 antialiased">
+      <body className="flex min-h-full flex-col overflow-x-clip bg-slate-50 text-slate-900 antialiased max-md:pb-24">
         <LanguageProvider>
+        <OnboardingFlow />
         <PlatformNotices />
         <Suspense
           fallback={<div role="status" aria-label="Loading" className="min-h-48" />}
@@ -49,6 +52,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AdminAwareShell>{children}</AdminAwareShell>
         </Suspense>
         <SiteFooter />
+        <MobileBottomNav />
         </LanguageProvider>
       </body>
     </html>

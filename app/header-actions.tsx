@@ -139,7 +139,7 @@ export default function HeaderActions() {
     function closeOnOutsideClick(event: PointerEvent) {
       if (
         event.target instanceof Element &&
-        event.target.closest('[data-life-market-auth-modal]')
+        event.target.closest('[data-life-market-auth-modal], [data-mobile-bottom-nav]')
       ) {
         return;
       }
@@ -157,6 +157,25 @@ export default function HeaderActions() {
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [closeMenu]);
+
+  useEffect(() => {
+    function toggleMenu() {
+      setIsMenuOpen((open) => !open);
+    }
+    function closeMenuFromNav() {
+      setIsMenuOpen(false);
+    }
+    window.addEventListener('life-market:toggle-menu', toggleMenu);
+    window.addEventListener('life-market:close-menu', closeMenuFromNav);
+    return () => {
+      window.removeEventListener('life-market:toggle-menu', toggleMenu);
+      window.removeEventListener('life-market:close-menu', closeMenuFromNav);
+    };
+  }, []);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('life-market:menu-state', { detail: { open: isMenuOpen } }));
+  }, [isMenuOpen]);
 
   function focusSearch() {
     closeMenu();
@@ -220,7 +239,7 @@ export default function HeaderActions() {
         onClick={focusSearch}
         aria-label={t('Search services by ZIP code')}
         title={t('Search')}
-        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800"
+        className="max-md:hidden inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800"
       >
         <svg
           aria-hidden="true"
@@ -250,7 +269,7 @@ export default function HeaderActions() {
         aria-label={t(isMenuOpen ? 'Close menu' : 'Open menu')}
         aria-expanded={isMenuOpen}
         aria-haspopup="menu"
-        className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800"
+        className="max-md:hidden inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800"
       >
         <svg
           aria-hidden="true"
