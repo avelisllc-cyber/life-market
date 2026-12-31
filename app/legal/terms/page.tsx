@@ -11,10 +11,7 @@ export default function TermsPage() {
         <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Legal</p>
         <h1 className="mt-1 text-3xl font-extrabold text-slate-900">Terms of Service</h1>
         <p className="mt-2 text-sm text-slate-500">
-          Life Market is a Los Angeles home-services marketplace operated by Avelis LLC (“Avelis”).
-          These terms apply when you use Life Market, initially serving Los Angeles neighborhoods
-          and eligible Los Angeles ZIP codes. Formal legal counsel review is recommended
-          prior to public launch.
+          Life Market is a home-services marketplace operated by Avelis LLC (“Avelis”). These terms apply when you use Life Market, which is initially launching in Los Angeles neighborhoods and eligible Los Angeles ZIP codes. Avelis may, at its sole discretion and without obligation or guaranteed timeline, expand service availability to additional areas within the State of California in the future. Formal legal counsel review is recommended prior to public launch.
         </p>
       </header>
 
