@@ -186,7 +186,11 @@ export default function MobileBottomNav() {
     if (pathname !== '/saved') router.push('/saved');
   }
 
+  // Opening the Menu yields any open Bookings overlay so the drawer is not covered.
   function toggleMenu() {
+    if (!isMenuOpen) {
+      window.dispatchEvent(new CustomEvent('life-market:close-bookings'));
+    }
     window.dispatchEvent(new CustomEvent('life-market:toggle-menu'));
   }
 

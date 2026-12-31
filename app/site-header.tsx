@@ -15,8 +15,8 @@ function closeOverlaysForHome(event: MouseEvent<HTMLAnchorElement>) {
 
 export default function SiteHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 pt-[max(env(safe-area-inset-top,0px),28px)] shadow-[0_4px_20px_-14px_rgba(15,23,42,0.28)] backdrop-blur-xl">
-      <div className="mx-auto flex min-h-[68px] w-full max-w-7xl min-w-0 items-center justify-between gap-2 px-3 md:h-[68px] sm:gap-4 sm:px-6">
+    <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/85 max-md:pt-[max(env(safe-area-inset-top,0px),8px)] md:pt-[max(env(safe-area-inset-top,0px),28px)] shadow-[0_4px_20px_-14px_rgba(15,23,42,0.28)] backdrop-blur-xl">
+      <div className="mx-auto flex min-h-[64px] w-full max-w-7xl min-w-0 items-center justify-between gap-2 px-3 md:h-[68px] sm:gap-4 sm:px-6">
         <Link href="/" onClick={closeOverlaysForHome} className="flex min-w-0 flex-1 items-center gap-0" aria-label="Life Market — home">
           <div className="h-16 w-16 md:h-20 md:w-20 shrink-0 flex items-center justify-center overflow-visible">
             <img src="/images/life-market-mark.png" alt="Life Market" className="h-full w-full object-contain scale-[1.5]" />
