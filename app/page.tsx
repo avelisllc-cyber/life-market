@@ -608,6 +608,7 @@ interface Quote {
   laborBase: number;
   selectedAddOns: AddOn[];
   addOnsTotal: number;
+  commissionAmount: number;
   platformFee: number;
   protectionFee: number;
   totalAmount: number;
@@ -1575,16 +1576,14 @@ function quoteFor(
     addOnsTotal,
     loyaltyFor(provider).tier,
   );
-  const platformFee = amounts.commissionAmount;
-  const protectionFee = amounts.protectionFee;
-  const totalAmount = amounts.totalAmount;
   return {
     laborBase,
     selectedAddOns,
     addOnsTotal,
-    platformFee,
-    protectionFee,
-    totalAmount,
+    commissionAmount: amounts.commissionAmount,
+    platformFee: amounts.platformFee,
+    protectionFee: amounts.protectionFee,
+    totalAmount: amounts.totalAmount,
   };
 }
 
@@ -4749,6 +4748,7 @@ export default function HomePage() {
             error?: string;
             commissionRate?: number;
             commissionAmount?: number;
+            platformFee?: number;
             protectionFee?: number;
             totalAmount?: number;
             proPayoutAmount?: number;
@@ -4758,6 +4758,7 @@ export default function HomePage() {
             data.mode !== "preview" ||
             typeof data.commissionRate !== "number" ||
             typeof data.commissionAmount !== "number" ||
+            typeof data.platformFee !== "number" ||
             typeof data.protectionFee !== "number" ||
             typeof data.totalAmount !== "number" ||
             typeof data.proPayoutAmount !== "number"
@@ -4769,13 +4770,16 @@ export default function HomePage() {
           amounts = {
             commissionRate: data.commissionRate,
             commissionAmount: data.commissionAmount,
+            platformFee: data.platformFee,
             protectionFee: data.protectionFee,
             totalAmount: data.totalAmount,
             proPayoutAmount: data.proPayoutAmount,
           };
           if (
             amounts.totalAmount !== selectedQuote.totalAmount ||
-            amounts.commissionAmount !== selectedQuote.platformFee
+            amounts.commissionAmount !== selectedQuote.commissionAmount ||
+            amounts.platformFee !== selectedQuote.platformFee ||
+            amounts.protectionFee !== selectedQuote.protectionFee
           ) {
             throw new Error(
               "The Pro’s price or commission changed. Reload the page to review the updated quote.",
@@ -4818,7 +4822,7 @@ export default function HomePage() {
         customerId: accountUserId ?? undefined,
         baseAmount: roundMoney(selectedQuote.laborBase),
         addOnsAmount: roundMoney(selectedQuote.addOnsTotal),
-        platformFee: roundMoney(selectedQuote.platformFee),
+        platformFee: roundMoney(selectedQuote.commissionAmount),
         protectionFee: roundMoney(selectedQuote.protectionFee),
         proPayout: amounts.proPayoutAmount,
         commissionRate: amounts.commissionRate,
@@ -8977,18 +8981,11 @@ onClick={async () => {
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span>
-                      {t("Pro commission")} (
-                      {(loyaltyFor(selectedPro).platformFeeRate * 100)
-                        .toFixed(2)
-                        .replace(/\.?0+$/, "")}
-                      % {t("of labor")} · {loyaltyFor(selectedPro).tier};{" "}
-                      {t("deducted from Pro")})
-                    </span>
+                    <span>{t("Platform Fee (3% of subtotal, min $3)")}</span>
                     <span>{fmtMoney(selectedQuote.platformFee)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>{t("Life Market Protection Fee (5% of labor)")}</span>
+                    <span>{t("Protection Fee (2% of subtotal, min $2)")}</span>
                     <span>{fmtMoney(selectedQuote.protectionFee)}</span>
                   </div>
                   <div className="flex justify-between text-slate-600">
@@ -8997,7 +8994,7 @@ onClick={async () => {
                       {fmtMoney(
                         selectedQuote.laborBase +
                           selectedQuote.addOnsTotal -
-                          selectedQuote.platformFee,
+                          selectedQuote.commissionAmount,
                       )}
                     </span>
                   </div>

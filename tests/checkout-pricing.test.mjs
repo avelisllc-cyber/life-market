@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   calculateCheckoutAmounts,
+  calculateCustomerFees,
   calculateEstimatedNet,
   calculatePayoutBreakdown,
   fetchCommissionRates,
@@ -14,9 +15,18 @@ test('default tier commissions are deducted once from the Pro payout', () => {
     const result = calculateCheckoutAmounts(100, 25, tier);
     assert.equal(result.commissionAmount, commission);
     assert.equal(result.proPayoutAmount, 125 - commission);
-    assert.equal(result.protectionFee, 5);
-    assert.equal(result.totalAmount, 130);
+    assert.equal(result.platformFee, 3.75);
+    assert.equal(result.protectionFee, 2.5);
+    assert.equal(result.totalAmount, 131.25);
   }
+});
+
+test('customer fees follow the launch formula, minimums, and $49 combined cap', () => {
+  assert.deepEqual(calculateCustomerFees(50), { platformFee: 3, protectionFee: 2 });
+  assert.deepEqual(calculateCustomerFees(200), { platformFee: 6, protectionFee: 4 });
+  assert.deepEqual(calculateCustomerFees(1200), { platformFee: 29.4, protectionFee: 19.6 });
+  assert.equal(calculateCheckoutAmounts(1200, 0, 'Gold Pro').totalAmount, 1249);
+  assert.equal(calculateCheckoutAmounts(50, 0, 'Gold Pro').totalAmount, 55);
 });
 
 test('estimated net is zero without earnings and uses per-booking tier rates', () => {

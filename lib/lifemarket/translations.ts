@@ -1344,6 +1344,16 @@ export const translations = [
     "Life Market 保障费（人工费的 5%）",
   ],
   [
+    "Platform Fee (3% of subtotal, min $3)",
+    "Cargo de plataforma (3% del subtotal, mín. $3)",
+    "平台费（小计的 3%，最低 $3）",
+  ],
+  [
+    "Protection Fee (2% of subtotal, min $2)",
+    "Cargo de protección (2% del subtotal, mín. $2)",
+    "保障费（小计的 2%，最低 $2）",
+  ],
+  [
     "Estimated Pro payout (not automatic)",
     "Pago estimado al profesional (no automático)",
     "预计专家收入（不自动转账）",

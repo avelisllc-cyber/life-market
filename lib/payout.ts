@@ -134,6 +134,32 @@ export function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+export const CUSTOMER_PLATFORM_FEE_RATE = 0.03;
+export const CUSTOMER_PLATFORM_FEE_MIN = 3;
+export const CUSTOMER_PROTECTION_FEE_RATE = 0.02;
+export const CUSTOMER_PROTECTION_FEE_MIN = 2;
+export const CUSTOMER_COMBINED_FEE_CAP = 49;
+
+// Customer-side fees only. Pro commission is never added to the customer total.
+export function calculateCustomerFees(serviceSubtotal: number): {
+  platformFee: number;
+  protectionFee: number;
+} {
+  const subtotal = roundMoney(Math.max(0, serviceSubtotal));
+  const rawPlatformFee = roundMoney(Math.max(CUSTOMER_PLATFORM_FEE_MIN, subtotal * CUSTOMER_PLATFORM_FEE_RATE));
+  const rawProtectionFee = roundMoney(Math.max(CUSTOMER_PROTECTION_FEE_MIN, subtotal * CUSTOMER_PROTECTION_FEE_RATE));
+  const rawCombined = roundMoney(rawPlatformFee + rawProtectionFee);
+  if (rawCombined <= CUSTOMER_COMBINED_FEE_CAP) {
+    return { platformFee: rawPlatformFee, protectionFee: rawProtectionFee };
+  }
+  // Scale both fees proportionally so they sum to exactly the cap.
+  const platformFee = roundMoney(CUSTOMER_COMBINED_FEE_CAP * rawPlatformFee / rawCombined);
+  return {
+    platformFee,
+    protectionFee: roundMoney(CUSTOMER_COMBINED_FEE_CAP - platformFee),
+  };
+}
+
 export function calculateCheckoutAmounts(
   labor: number,
   addOns: number,
@@ -144,12 +170,14 @@ export function calculateCheckoutAmounts(
   const addOnsTotal = roundMoney(addOns);
   const commissionRate = getPlatformCommissionRate(tier, rates);
   const commissionAmount = roundMoney(laborBase * commissionRate);
-  const protectionFee = roundMoney(laborBase * 0.05);
+  const serviceSubtotal = roundMoney(laborBase + addOnsTotal);
+  const { platformFee, protectionFee } = calculateCustomerFees(serviceSubtotal);
   return {
     commissionRate,
     commissionAmount,
+    platformFee,
     protectionFee,
-    totalAmount: roundMoney(laborBase + addOnsTotal + protectionFee),
+    totalAmount: roundMoney(serviceSubtotal + platformFee + protectionFee),
     proPayoutAmount: roundMoney(laborBase + addOnsTotal - commissionAmount),
   };
 }
