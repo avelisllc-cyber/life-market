@@ -10,6 +10,7 @@ import type {
 } from '@/lib/lifeMarket';
 import { maskContactDetails } from '@/lib/lifeMarket';
 import { useLanguage } from './language-provider';
+import { BrandText } from './brand-wordmark';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabaseClient';
 
 export const PROOF_BUCKET = 'booking-proofs';
@@ -186,7 +187,7 @@ export function MessageComposer({
         placeholder={known(placeholder)}
         className="w-full rounded-lg border border-sky-200 bg-white px-3 py-2 text-xs"
       />
-      {contactWarning && <p role="alert" className="mt-1 text-[11px] font-semibold text-amber-700">{known(contactWarning)}</p>}
+      {contactWarning && <p role="alert" className="mt-1 text-[11px] font-semibold text-amber-700"><BrandText text={known(contactWarning)} /></p>}
       <ImagePicker value={attachments} onChange={setAttachments} onPreview={onPreview} compact={compact} />
       <button
         type="button"
@@ -218,10 +219,10 @@ export function MessageBubbles({
         return (
           <div key={`${message.id || 'message'}-${index}`} className={`rounded-xl p-2.5 ${message.sender === currentSender ? 'ml-4 bg-white' : 'mr-4 bg-sky-100'}`}>
             <p className="text-[10px] font-bold text-slate-500">{t(message.sender === 'pro' ? 'Pro' : 'Customer')}</p>
-            {safeText.value && <p className="mt-0.5 whitespace-pre-wrap text-xs text-slate-800">{safeText.value}</p>}
+            {safeText.value && <p className="mt-0.5 whitespace-pre-wrap text-xs text-slate-800"><BrandText text={safeText.value} /></p>}
             {showGuardNotice && (
               <p className="mt-1 text-[10px] leading-relaxed text-amber-800">
-                {t('For your payment protection and Los Angeles service coverage, keep all communication and payments inside LifeCrew.')}
+                <BrandText text={t('For your payment protection and Los Angeles service coverage, keep all communication and payments inside LifeCrew.')} />
               </p>
             )}
             {message.attachments.length > 0 && (

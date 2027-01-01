@@ -22,6 +22,7 @@ import {
 } from "@/lib/lifemarket/disputes";
 import { useAdminAccess } from "../admin-access-provider";
 import { useLanguage } from "../language-provider";
+import { BrandText } from "../brand-wordmark";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_FILE_COUNT = 8;
@@ -298,9 +299,9 @@ function RulesBox() {
         </li>
         <li>
           <b>{known("Limits:")}</b>{" "}
-          {known(
+          <BrandText text={known(
             "LifeCrew / Avelis LLC is not a technical inspector or insurer. For major property damage or legal disputes, platform records are preserved; final legal and insurance determinations remain outside the platform.",
-          )}
+          )} />
         </li>
       </ol>
     </section>
@@ -1332,9 +1333,9 @@ export default function DisputeCenter({
 
           {caseRow.status === "External Chargeback" && (
             <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
-              {known(
+              <BrandText text={known(
                 "An external card chargeback is recorded. Do not issue a duplicate refund through LifeCrew while it is active.",
-              )}
+              )} />
             </p>
           )}
 
@@ -1359,7 +1360,7 @@ export default function DisputeCenter({
                     <span className="absolute -left-[1.42rem] top-4 h-3 w-3 rounded-full border-2 border-white bg-emerald-600" />
                     <p className="text-xs font-bold text-slate-800">
                       {item.actor_role === "admin"
-                        ? known("LifeCrew Admin")
+                        ? <BrandText text={known("LifeCrew Admin")} />
                         : item.actor_role === "system"
                           ? known("System")
                           : item.actor_role === "pro"

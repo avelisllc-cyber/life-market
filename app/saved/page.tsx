@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useLanguage } from '../language-provider';
+import { BrandText } from '../brand-wordmark';
 
 type BadgeTier = 'gold' | 'silver' | 'bronze' | 'none';
 
@@ -247,7 +248,7 @@ export default function SavedProsPage() {
                         onClick={() => openPro(pro.id, 'profile')}
                         className="text-left text-xs font-semibold text-slate-500 hover:text-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
                       >
-                        {pro.fullName}
+                        <BrandText text={pro.fullName} />
                       </button>
                     </p>
                     <h2 className="mt-0.5 text-xl font-extrabold text-slate-900">{pro.businessName}</h2>

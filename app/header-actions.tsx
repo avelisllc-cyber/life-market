@@ -8,6 +8,7 @@ import { getSupabaseClient } from '@/lib/supabase/client';
 import { loadBookings } from '@/lib/dataService';
 import { useAdminAccess } from './admin-access-provider';
 import { useLanguage } from './language-provider';
+import { BrandText } from './brand-wordmark';
 import LanguageSwitcher from './language-switcher';
 import { isLegacyDemoBooking } from '@/lib/lifemarket/booking-display';
 
@@ -349,7 +350,7 @@ export default function HeaderActions() {
             onClick={() => navigateToSection('how-it-works')}
             className="flex w-full items-center rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-emerald-800"
           >
-            {t('How LifeCrew Works')}
+            <BrandText text={t('How LifeCrew Works')} />
           </button>
         </div>
         <div className="my-2 border-t border-slate-100" />

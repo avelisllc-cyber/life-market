@@ -10,6 +10,7 @@ import SupabaseAccount from './supabase-account';
 import { useAdminAccess } from './admin-access-provider';
 import { LEGAL_VERSION } from '@/lib/lifemarket/legal';
 import { useLanguage } from './language-provider';
+import { BrandText } from './brand-wordmark';
 
 export interface ProApplication {
   id: string;
@@ -28,7 +29,6 @@ export interface ProApplication {
   addOns: Array<{ label: string; price: number }>;
   portfolio?: PortfolioItem[];
   avatarUrl?: string | null;
-  verificationPhotoUrl?: string | null;
   verificationPhotoPath?: string | null;
   status: 'Pending Verification' | 'Approved & Published' | 'Info Requested' | 'Rejected';
   submittedAt: string;
@@ -69,7 +69,8 @@ interface DbProApplicationRow {
   created_at: string;
 }
 
-const APPLICATIONS_KEY = 'life-market-pro-applications';
+// Earlier builds cached applications, including the base64 selfie, under this key.
+const LEGACY_APPLICATIONS_KEY = 'life-market-pro-applications';
 const COMMISSION_TIERS = [
   { label: 'Bronze Pro', percent: PLATFORM_COMMISSION_PERCENT_DEFAULTS.Bronze },
   { label: 'Silver Pro', percent: PLATFORM_COMMISSION_PERCENT_DEFAULTS.Silver },
@@ -85,6 +86,12 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 type IdentityDocumentType = 'drivers_license' | 'passport';
+
+const SELFIE_NOTICE = {
+  en: 'Your live photo is first submitted privately for identity review. If your application is approved, it becomes your public profile photo. Identity documents stay private.',
+  es: 'Tu foto en vivo se envía primero de forma privada para verificar tu identidad. Si se aprueba tu solicitud, se convertirá en tu foto de perfil pública. Tus documentos de identidad se mantienen privados.',
+  zh: '您的实拍照片会先以非公开方式提交，用于身份审核。申请获批后，该照片将成为您的公开头像。身份证件仍保持非公开。',
+} as const;
 
 const IDENTITY_DOCUMENT_OPTIONS: Array<{ value: IdentityDocumentType; label: string; hint: string }> = [
   { value: 'drivers_license', label: "Driver's License", hint: 'Front and back images are required.' },
@@ -148,26 +155,17 @@ function IdentityImageInput({
   );
 }
 
-function readApplications(): ProApplication[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const value = JSON.parse(window.localStorage.getItem(APPLICATIONS_KEY) ?? '[]');
-    return Array.isArray(value)
-      ? (value as ProApplication[]).map((application) => {
-          const { verificationPhotoUrl, ...rest } = application;
-          return {
-            ...rest,
-            avatarUrl: application.avatarUrl ?? verificationPhotoUrl ?? null,
-          };
-        })
-      : [];
-  } catch {
-    return [];
-  }
+async function requireProSession() {
+  const supabase = getSupabaseClient();
+  if (!supabase) throw new Error('Pro registration is unavailable because Supabase is not configured.');
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw new Error(`Could not check your sign-in: ${error.message}`);
+  if (!data.session) throw new Error('Sign in to your account before submitting a Pro application.');
+  return { supabase, userId: data.session.user.id };
 }
 
 export default function ProAdminConsole() {
-  const { t, known } = useLanguage();
+  const { t, known, language } = useLanguage();
   const canAccessAdmin = useAdminAccess();
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState(false);
@@ -202,7 +200,15 @@ export default function ProAdminConsole() {
     };
   }, [stopCamera]);
 
-  const [applications, setApplications] = useState<ProApplication[]>(readApplications);
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem(LEGACY_APPLICATIONS_KEY);
+    } catch {
+      // Storage can be blocked; nothing is read from it either way.
+    }
+  }, []);
+
+  const [applications, setApplications] = useState<ProApplication[]>([]);
   const [maskedEvents, setMaskedEvents] = useState<MaskedEvent[]>([]);
   const [notice, setNotice] = useState('');
   const [portfolioDraft, setPortfolioDraft] = useState<ImageAttachment[]>([]);
@@ -394,11 +400,17 @@ export default function ProAdminConsole() {
   useEffect(() => {
     if (!isAdminOpen) return;
     async function loadRemoteApplications() {
+      setApplications([]);
       const supabase = getSupabaseClient();
-      if (!supabase) return;
+      if (!supabase) {
+        setNotice('Supabase is not configured, so the verification queue is unavailable.');
+        return;
+      }
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError || !authData.user) {
-        if (authError) setNotice(`Could not check admin access: ${authError.message}`);
+        setNotice(authError
+          ? `Could not check admin access: ${authError.message}`
+          : 'Sign in with an admin account to load the verification queue.');
         return;
       }
       const { data: profile, error: profileError } = await supabase
@@ -460,13 +472,7 @@ export default function ProAdminConsole() {
           submittedAt: row.created_at,
         };
       }));
-      setApplications((current) => {
-        const merged = new Map(current.map((application) => [application.id, application]));
-        for (const application of remoteApplications) {
-          merged.set(application.id, application);
-        }
-        return [...merged.values()];
-      });
+      setApplications(remoteApplications);
     }
 
     async function loadMaskedEvents() {
@@ -538,12 +544,6 @@ export default function ProAdminConsole() {
     void loadMaskedEvents();
   }, [isAdminOpen]);
 
-  function persistApplications(next: ProApplication[]) {
-    setApplications(next);
-    window.localStorage.setItem(APPLICATIONS_KEY, JSON.stringify(next));
-    window.dispatchEvent(new CustomEvent('life-market:applications-change'));
-  }
-
   function validateApplicationDetails(): { zipCodes: string[]; serviceScope: string[] } | null {
     const regulated = ['hvac', 'plumbing', 'electrical'].includes(form.category);
     if (!form.businessName.trim() || !form.fullName.trim() || !form.zipCodes.trim()) {
@@ -586,8 +586,14 @@ export default function ProAdminConsole() {
     return { zipCodes: enteredZipCodes, serviceScope: scope };
   }
 
-  function continueToLivePhotoVerification() {
+  async function continueToLivePhotoVerification() {
     if (!validateApplicationDetails()) return;
+    try {
+      await requireProSession();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not check your sign-in.');
+      return;
+    }
     setStep(2);
   }
 
@@ -630,7 +636,6 @@ export default function ProAdminConsole() {
             caption: portfolioCaption.trim(),
           }]
         : [],
-      avatarUrl: livePhotoDataUrl,
       status: 'Pending Verification',
       submittedAt: new Date().toISOString(),
       legalAcceptedAt: new Date().toISOString(),
@@ -638,135 +643,104 @@ export default function ProAdminConsole() {
       identityConsentAt,
     };
     try {
-      persistApplications([
-        application,
-        ...applications.filter((item) => item.id !== application.id),
-      ]);
+      const { supabase, userId } = await requireProSession();
+      const verificationPhotoPath = `${userId}/${application.id}.jpg`;
+      const identityFrontPath = `${userId}/identity/${application.id}-front.jpg`;
+      const identityBackPath = identityType === 'drivers_license'
+        ? `${userId}/identity/${application.id}-back.jpg`
+        : null;
+      const uploads: Array<{ path: string; dataUrl: string }> = [
+        { path: verificationPhotoPath, dataUrl: livePhotoDataUrl },
+        { path: identityFrontPath, dataUrl: identityFront },
+        ...(identityBackPath && identityBack ? [{ path: identityBackPath, dataUrl: identityBack }] : []),
+      ];
+      const uploadedPaths: string[] = [];
+      for (const upload of uploads) {
+        const response = await fetch(upload.dataUrl);
+        if (!response.ok) {
+          throw new Error('A captured image could not be prepared for upload.');
+        }
+        const { error: uploadError } = await supabase.storage
+          .from('life-market-pro-verification')
+          .upload(upload.path, await response.blob(), {
+            contentType: 'image/jpeg',
+            upsert: true,
+          });
+        if (uploadError) {
+          if (uploadedPaths.length) {
+            await supabase.storage.from('life-market-pro-verification').remove(uploadedPaths);
+          }
+          throw new Error(`The verification images could not be uploaded: ${uploadError.message}`);
+        }
+        uploadedPaths.push(upload.path);
+      }
+
+      const { error: profileError } = await supabase.from('pros').upsert({
+        id: application.id,
+        user_id: userId,
+        full_name: application.fullName,
+        business_name: application.businessName,
+        category: application.category,
+        zip_codes: application.zipCodes,
+        bio: application.bio,
+        service_scope: application.serviceScope,
+        base_price: application.basePrice,
+        hourly_rate: application.hourlyRate,
+        custom_addons: application.addOns,
+        portfolio: application.portfolio ?? [],
+        avatar_url: null,
+        verification_photo_path: verificationPhotoPath,
+        identity_document_type: identityType,
+        identity_document_front_path: identityFrontPath,
+        identity_document_back_path: identityBackPath,
+        identity_selfie_path: verificationPhotoPath,
+        verification_status: 'pending_review',
+        verification_provider: 'manual_admin',
+        legal_accepted_at: application.legalAcceptedAt,
+        legal_version: application.legalVersion,
+        identity_consent_at: application.identityConsentAt,
+        cslb_license_number: application.cslbLicenseNumber || null,
+        cslb_verified: false,
+        insurance_verified: application.insuranceVerified,
+        background_check_committed: application.backgroundCheckCommitted,
+        status: 'pending',
+      });
+      if (profileError) {
+        const { error: cleanupError } = await supabase.storage
+          .from('life-market-pro-verification')
+          .remove(uploadedPaths);
+        throw new Error(cleanupError
+          ? `Your profile could not be saved and the uploaded photos need cleanup: ${profileError.message}; ${cleanupError.message}`
+          : `Your profile could not be saved: ${profileError.message}`);
+      }
+
+      setLivePhotoDataUrl(null);
+      setIdentityFront(null);
+      setIdentityBack(null);
+      setExistingProId(null);
+      setNotice('Your Pro profile, live selfie, and identity document were submitted for review.');
+      setStep(3);
     } catch (error) {
       setNotice(error instanceof Error
-        ? `Could not save your application on this device: ${error.message}`
-        : 'Could not save your application on this device.');
+        ? error.message
+        : 'Your application could not be submitted. Please try again.');
+    } finally {
       setIsSubmittingApplication(false);
-      return;
     }
-
-    let submissionNotice = 'Application saved locally. Sign in to submit it to the live review queue.';
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      try {
-        const { data: authData, error: authError } = await supabase.auth.getSession();
-        if (authError) {
-          submissionNotice = `Application saved locally, but sign-in could not be checked: ${authError.message}`;
-        } else if (authData.session) {
-          const userId = authData.session.user.id;
-          const verificationPhotoPath = `${userId}/${application.id}.jpg`;
-          const identityFrontPath = `${userId}/identity/${application.id}-front.jpg`;
-          const identityBackPath = identityType === 'drivers_license'
-            ? `${userId}/identity/${application.id}-back.jpg`
-            : null;
-          const uploads: Array<{ path: string; dataUrl: string }> = [
-            { path: verificationPhotoPath, dataUrl: livePhotoDataUrl },
-            { path: identityFrontPath, dataUrl: identityFront },
-            ...(identityBackPath && identityBack ? [{ path: identityBackPath, dataUrl: identityBack }] : []),
-          ];
-          const uploadedPaths: string[] = [];
-          let uploadFailure = '';
-          for (const upload of uploads) {
-            const response = await fetch(upload.dataUrl);
-            if (!response.ok) {
-              throw new Error('A captured image could not be prepared for upload.');
-            }
-            const { error: uploadError } = await supabase.storage
-              .from('life-market-pro-verification')
-              .upload(upload.path, await response.blob(), {
-                contentType: 'image/jpeg',
-                upsert: true,
-              });
-            if (uploadError) {
-              uploadFailure = uploadError.message;
-              break;
-            }
-            uploadedPaths.push(upload.path);
-          }
-          if (uploadFailure) {
-            if (uploadedPaths.length) {
-              await supabase.storage.from('life-market-pro-verification').remove(uploadedPaths);
-            }
-            submissionNotice = `Application saved locally, but the verification images could not sync: ${uploadFailure}`;
-          } else {
-            const { error: profileError } = await supabase.from('pros').upsert({
-              id: application.id,
-              user_id: userId,
-              full_name: application.fullName,
-              business_name: application.businessName,
-              category: application.category,
-              zip_codes: application.zipCodes,
-              bio: application.bio,
-              service_scope: application.serviceScope,
-              base_price: application.basePrice,
-              hourly_rate: application.hourlyRate,
-              custom_addons: application.addOns,
-              portfolio: application.portfolio ?? [],
-              avatar_url: null,
-              verification_photo_path: verificationPhotoPath,
-              identity_document_type: identityType,
-              identity_document_front_path: identityFrontPath,
-              identity_document_back_path: identityBackPath,
-              identity_selfie_path: verificationPhotoPath,
-              verification_status: 'pending_review',
-              verification_provider: 'manual_admin',
-              legal_accepted_at: application.legalAcceptedAt,
-              legal_version: application.legalVersion,
-              identity_consent_at: application.identityConsentAt,
-              cslb_license_number: application.cslbLicenseNumber || null,
-              cslb_verified: false,
-              insurance_verified: application.insuranceVerified,
-              background_check_committed: application.backgroundCheckCommitted,
-              status: 'pending',
-            });
-            if (profileError) {
-              const { error: cleanupError } = await supabase.storage
-                .from('life-market-pro-verification')
-                .remove(uploadedPaths);
-              submissionNotice = cleanupError
-                ? `Application saved locally, but the profile could not sync and the uploaded photo needs cleanup: ${profileError.message}; ${cleanupError.message}`
-                : `Application saved locally, but the profile could not sync: ${profileError.message}`;
-            } else {
-              application.userId = userId;
-              application.verificationPhotoPath = verificationPhotoPath;
-              persistApplications([
-                application,
-                ...applications.filter((item) => item.id !== application.id),
-              ]);
-              submissionNotice = 'Your Pro profile, live selfie, and identity document were submitted for review.';
-            }
-          }
-        }
-      } catch (error) {
-        submissionNotice = error instanceof Error
-          ? `Application saved locally, but could not sync: ${error.message}`
-          : 'Application saved locally, but could not sync to Supabase.';
-      }
-    }
-    setNotice(submissionNotice);
-    setStep(3);
-    setExistingProId(null);
-    setIsSubmittingApplication(false);
   }
 
   async function updateApplication(application: ProApplication, status: ProApplication['status']) {
     const supabase = getSupabaseClient();
     if (!supabase) {
-      persistApplications(applications.map((item) => item.id === application.id ? { ...item, status } : item));
+      setNotice('Supabase is not configured. The live queue was not changed.');
       return;
     }
 
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData.user) {
-      persistApplications(applications.map((item) => item.id === application.id ? { ...item, status } : item));
       setNotice(authError
-        ? `Saved locally, but sign-in could not be checked: ${authError.message}`
-        : 'Saved in this browser only. Sign in with an admin account to update the live queue.');
+        ? `Could not check sign-in, so the live queue was not changed: ${authError.message}`
+        : 'Sign in with an admin account to update the live queue.');
       return;
     }
     const { data: profile, error: profileError } = await supabase
@@ -775,11 +749,10 @@ export default function ProAdminConsole() {
       .eq('id', authData.user.id)
       .maybeSingle();
     if (profileError || profile?.role !== 'admin') {
-      persistApplications(applications.map((item) => item.id === application.id ? { ...item, status } : item));
       setNotice(
         profileError
-          ? `Saved locally, but admin access could not be checked: ${profileError.message}`
-          : 'Saved in this browser only. Live queue changes require an admin account.'
+          ? `Could not check admin access: ${profileError.message}`
+          : 'Live queue changes require an admin account.'
       );
       return;
     }
@@ -839,13 +812,12 @@ export default function ProAdminConsole() {
     if (error || !updatedPro) {
       setNotice(error
         ? `Could not update the live queue: ${error.message}`
-        : 'No matching live application was found. The local queue was not changed.');
+        : 'No matching live application was found. The queue was not changed.');
       return;
     }
 
-    const nextApplication = { ...application, status, avatarUrl };
-    persistApplications(applications.map((item) =>
-      item.id === application.id ? nextApplication : item
+    setApplications((current) => current.map((item) =>
+      item.id === application.id ? { ...item, status, avatarUrl } : item
     ));
     if (status === 'Approved & Published' && application.userId) {
       const { error: roleError } = await supabase
@@ -891,7 +863,7 @@ export default function ProAdminConsole() {
                   <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-2xl">✓</div>
                   <h3 className="mt-4 text-xl font-extrabold">{t("Registration submitted")}</h3>
                   <p className="mt-2 text-sm font-semibold text-emerald-800">{t("Your application is under review. We'll notify you once it's verified.")}</p>
-                  <p className="mt-2 text-sm text-slate-600">Your application is <b>{t("Pending Verification")}</b> and will appear in the Admin Console review queue when synced.</p>
+                  <p className="mt-2 text-sm text-slate-600">Your application is <b>{t("Pending Verification")}</b> and is now in the Admin Console review queue.</p>
                   {notice && <p role="status" className="mx-auto mt-4 max-w-lg rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{notice}</p>}
                   <button type="button" onClick={closeOnboarding} className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white">{t("Close")}</button>
                 </div>
@@ -936,7 +908,7 @@ export default function ProAdminConsole() {
                       </div>
                       <div className="rounded-2xl border border-slate-200 p-4">
                         <h4 className="font-bold">{t("Platform Rules")}</h4>
-                        <label className="mt-3 flex gap-3 rounded-xl border p-3 text-sm"><input type="checkbox" checked={form.platformCommunication} onChange={(event) => setForm({ ...form, platformCommunication: event.target.checked })} /> {t("I will keep all customer communication on LifeCrew and will not share direct contact details such as phone numbers or email addresses.")}</label>
+                        <label className="mt-3 flex gap-3 rounded-xl border p-3 text-sm"><input type="checkbox" checked={form.platformCommunication} onChange={(event) => setForm({ ...form, platformCommunication: event.target.checked })} /> <span><BrandText text={t("I will keep all customer communication on LifeCrew and will not share direct contact details such as phone numbers or email addresses.")} /></span></label>
                         <label className="mt-2 flex gap-3 rounded-xl border p-3 text-sm"><input type="checkbox" checked={form.loyaltyRules} onChange={(event) => setForm({ ...form, loyaltyRules: event.target.checked })} /> {t("I agree to the tiered Pro Loyalty commission rates and platform policies.")}</label>
                         <label className="mt-2 flex gap-3 rounded-xl border p-3 text-sm">
                           <input type="checkbox" required checked={proLegalConsent} onChange={(event) => setProLegalConsent(event.target.checked)} />
@@ -990,7 +962,7 @@ export default function ProAdminConsole() {
                               : <video ref={videoRef} autoPlay muted playsInline className={`h-full w-full object-cover ${isCameraActive ? '' : 'hidden'}`} />}
                             {!livePhotoDataUrl && !isCameraActive && <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-white/80">{t("Your live camera preview will appear here.")}</div>}
                           </div>
-                          <p className="mt-2 text-xs text-slate-500">{t("The photo is submitted privately for identity review and is not shown on your public storefront.")}</p>
+                          <p className="mt-2 text-xs text-slate-500">{SELFIE_NOTICE[language]}</p>
                           {cameraError && <p role="alert" className="mt-2 rounded-lg bg-red-50 p-2 text-xs font-semibold text-red-700">{cameraError.startsWith('Could not start the front camera: ')
                             ? t('Could not start the front camera: {error}', { error: cameraError.slice('Could not start the front camera: '.length) })
                             : known(cameraError)}</p>}
@@ -1003,7 +975,7 @@ export default function ProAdminConsole() {
                       </div>
                       <div className="rounded-2xl border border-slate-200 p-4">
                         <h4 className="font-bold">{t("Identity Document")}</h4>
-                        <p className="mt-1 text-xs text-slate-500">{t("Documents are stored privately and reviewed only by LifeCrew admins. You can upload from your gallery, files, or take a photo.")}</p>
+                        <p className="mt-1 text-xs text-slate-500"><BrandText text={t("Documents are stored privately and reviewed only by LifeCrew admins. You can upload from your gallery, files, or take a photo.")} /></p>
                         <div role="radiogroup" aria-label={t('Identity document type')} className="mt-3 grid gap-2 sm:grid-cols-2">
                           {IDENTITY_DOCUMENT_OPTIONS.map((option) => (
                             <label key={option.value} className={`cursor-pointer rounded-xl border p-3 text-sm ${identityType === option.value ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200'}`}>

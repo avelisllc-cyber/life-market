@@ -80,7 +80,7 @@ the native shell separately.
 - Produce AAB for Play; test internal/app-testing track.
 
 ### iOS
-- Bundle ID: `com.avelis.lifemarket`; display name: `lifemarket`.
+- Bundle ID: `com.avelis.lifemarket`; display name: `LifeCrew`.
 - Provisioning: Apple Developer account → App ID `com.avelis.lifemarket` →
   Development + Distribution provisioning profiles (push not used; camera only).
 - Signing: Xcode "Automatically manage signing" with the team (Avelis LLC); set

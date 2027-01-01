@@ -50,7 +50,7 @@ test('booking drawer labels and validation messages change language with interpo
   assert.equal(translate('es', 'Book Now'), 'Reservar ahora');
   assert.equal(translate('zh', 'Book Now'), '立即预约');
   assert.equal(translate('es', 'Guest Mode'), 'Modo invitado');
-  assert.equal(translate('zh', 'CA ZIP'), '加州邮编');
+  assert.equal(translate('zh', 'CA ZIP'), '洛杉矶邮编');
   assert.equal(translate('es', '{label} selected for your next booking.', { label: 'Casa' }), 'Casa seleccionada para tu próxima reserva.');
   assert.equal(translate('zh', '{count} unread', { count: 2 }), '2 条未读');
   assert.equal(translate('es', '{zip} is outside Los Angeles.', { zip: '10001' }), '10001 está fuera de Los Ángeles.');

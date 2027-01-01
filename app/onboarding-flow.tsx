@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLanguage } from './language-provider';
+import { BrandText, BrandWordmark } from './brand-wordmark';
 
 const STORAGE_KEY = 'lifemarket_onboarding_done';
 const CHANGE_EVENT = 'lifemarket:onboarding-change';
@@ -281,7 +282,7 @@ export default function OnboardingFlow() {
                 width={180}
                 height={180}
                 fetchPriority="high"
-                className="h-full w-full scale-[1.15] object-contain"
+                className="h-full w-full object-contain"
               />
               <span
                 aria-hidden="true"
@@ -291,8 +292,7 @@ export default function OnboardingFlow() {
             </div>
           </div>
           <span className="-mt-4 text-[26px] font-bold tracking-tight">
-            <span className="text-[#0D9458]">Life</span>{' '}
-            <span className="text-[#0F172A]">Market</span>
+            <BrandWordmark />
           </span>
         </div>
       </div>
@@ -304,16 +304,19 @@ export default function OnboardingFlow() {
           }`}
         >
           <div className="flex items-center justify-start px-5 pt-[max(1rem,env(safe-area-inset-top))]">
-            <div className="flex items-center gap-2">
-              <Image
-                src="/images/life-market-mark.png"
-                alt={t('LifeCrew logo')}
-                width={28}
-                height={28}
-              />
-              <span className="text-sm font-bold tracking-tight">
-                <span className="text-[#0D9458]">Life</span>{' '}
-                <span className="text-[#0F172A]">Market</span>
+            <div className="inline-flex w-fit items-center gap-1">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden">
+                <Image
+                  src="/images/life-market-mark.png"
+                  alt={t('LifeCrew logo')}
+                  width={64}
+                  height={64}
+                  className="h-16 w-16 shrink-0 object-contain"
+                  style={{ maxWidth: 'none' }}
+                />
+              </div>
+              <span className="whitespace-nowrap text-sm font-bold leading-none tracking-tight">
+                <BrandWordmark />
               </span>
             </div>
           </div>
@@ -341,7 +344,7 @@ export default function OnboardingFlow() {
                   >
                     {t(step.title)}
                   </h2>
-                  <p className="mt-3 max-w-sm text-base text-slate-600">{t(step.body)}</p>
+                  <p className="mt-3 max-w-sm text-base text-slate-600"><BrandText text={t(step.body)} /></p>
                 </section>
               );
             })}

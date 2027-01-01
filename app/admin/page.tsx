@@ -10,6 +10,7 @@ import { scheduleCheckoutConfig } from '@/lib/lifemarket/checkout';
 import { backgroundCheckDisclosure, isBackgroundCheckStatus } from '@/lib/lifemarket/background-check';
 import type { BackgroundCheckStatus } from '@/types/lifemarket';
 import PlatformControls from './platform-controls';
+import { BrandWordmark } from '../brand-wordmark';
 
 type AdminTab = 'overview' | 'founding-pro' | 'commission' | 'bookings' | 'compliance';
 type TierId = 'Bronze' | 'Silver' | 'Gold';
@@ -235,6 +236,8 @@ interface FoundingPro {
   backgroundCheckStatus: BackgroundCheckStatus; backgroundCheckCheckedAt: string | null;
   backgroundCheckProvider: string | null;
   badgeTier: string;
+  selfiePath: string | null;
+  avatarUrl: string | null;
 }
 
 function localDateTime(value: string | null): string {
@@ -292,7 +295,7 @@ function FoundingProTab() {
     setLoading(true); setNotice('');
     if (!supabase) { setLoading(false); return; }
     let query = supabase.from('pros')
-      .select('id, user_id, full_name, business_name, category, zip_codes, cslb_license_number, cslb_verified, status, is_founding_pro, founding_pro_promo_ends_at, rejection_reason, badge_tier, verification_photo_path, verification_photo_front_path, verification_photo_back_path, verification_selfie_path, verification_vehicle_tool_path, identity_document_type, identity_document_front_path, identity_document_back_path, identity_selfie_path, verification_status, verification_provider, background_check_status, background_check_checked_at, background_check_provider, created_at');
+      .select('id, user_id, full_name, business_name, category, zip_codes, cslb_license_number, cslb_verified, status, is_founding_pro, founding_pro_promo_ends_at, rejection_reason, badge_tier, avatar_url, verification_photo_path, verification_photo_front_path, verification_photo_back_path, verification_selfie_path, verification_vehicle_tool_path, identity_document_type, identity_document_front_path, identity_document_back_path, identity_selfie_path, verification_status, verification_provider, background_check_status, background_check_checked_at, background_check_provider, created_at');
     if (backgroundFilter !== 'all') query = query.eq('background_check_status', backgroundFilter);
     const { data, error } = await query.order('created_at', { ascending: false }).limit(200);
     if (error) { setNotice(`Could not load the review queue: ${error.message}`); setLoading(false); return; }
@@ -336,6 +339,9 @@ function FoundingProTab() {
         backgroundCheckCheckedAt: typeof rec.background_check_checked_at === 'string' ? rec.background_check_checked_at : null,
         backgroundCheckProvider: typeof rec.background_check_provider === 'string' ? rec.background_check_provider : null,
         badgeTier: String(rec.badge_tier ?? 'none'),
+        selfiePath: [rec.identity_selfie_path, rec.verification_photo_path, rec.verification_selfie_path]
+          .find((path): path is string => typeof path === 'string' && path !== '') ?? null,
+        avatarUrl: typeof rec.avatar_url === 'string' && rec.avatar_url ? rec.avatar_url : null,
         photos,
       };
     }));
@@ -366,15 +372,54 @@ function FoundingProTab() {
           verification_reviewed_by: reviewer.user?.id ?? null,
         }
       : {};
+
+    // The avatar is copied before the status change so a Pro is never approved without it.
+    const avatars = supabase.storage.from('life-market-pro-avatars');
+    let publishedAvatar: { path: string; url: string } | null = null;
+    if (approved && pro.selfiePath) {
+      const { data: selfie, error: downloadError } = await supabase.storage.from('life-market-pro-verification').download(pro.selfiePath);
+      let copyError = downloadError?.message ?? (!selfie ? 'The verification selfie is unavailable.' : null);
+      if (selfie?.type && selfie.type !== 'image/jpeg') copyError = 'The verification selfie is not a JPEG. Please ask the Pro to retake it.';
+      const path = `${pro.id}-${Date.parse(approvedAt)}.jpg`;
+      if (!copyError && selfie) {
+        const { error: uploadError } = await avatars.upload(path, selfie, { contentType: 'image/jpeg', upsert: true });
+        copyError = uploadError?.message ?? null;
+      }
+      if (copyError) { setNotice(`${pro.fullName} was not approved. Could not publish the profile photo: ${copyError}`); setBusyId(null); return; }
+      publishedAvatar = { path, url: avatars.getPublicUrl(path).data.publicUrl };
+    } else if (approved && !pro.avatarUrl) {
+      setNotice(`${pro.fullName} was not approved. This application has no verification selfie to publish.`);
+      setBusyId(null);
+      return;
+    }
+
     const patch: Record<string, unknown> = approved
-      ? { ...identityReview, status: 'approved', is_founding_pro: true, founding_pro_approved_at: approvedAt, founding_pro_promo_ends_at: promoEnds, badgeTier: 'Founding Pro', cslb_verified: pro.cslbLicenseNumber ? true : pro.cslbVerified, rejection_reason: null }
+      // badge_tier only allows none/bronze/silver/gold; Founding Pro status lives in is_founding_pro.
+      ? { ...identityReview, status: 'approved', is_founding_pro: true, founding_pro_approved_at: approvedAt, founding_pro_promo_ends_at: promoEnds, badge_tier: pro.badgeTier, cslb_verified: pro.cslbLicenseNumber ? true : pro.cslbVerified, rejection_reason: null, ...(publishedAvatar ? { avatar_url: publishedAvatar.url } : {}) }
       : { ...identityReview, status: 'rejected', rejection_reason: reason || null };
-    const { error } = await supabase.from('pros').update(patch).eq('id', pro.id);
-    if (error) { setNotice(`Could not update ${pro.fullName}: ${error.message}`); setBusyId(null); return; }
-    if (approved && pro.userId) await supabase.from('profiles').update({ role: 'pro' }).eq('id', pro.userId).eq('role', 'customer');
+    const { data: updated, error } = await supabase.from('pros').update(patch).eq('id', pro.id).select('id').maybeSingle();
+    if (error || !updated) {
+      if (publishedAvatar) {
+        // A lost response can hide a committed update, so keep the photo unless the row is confirmed not to use it.
+        const { data: current, error: readError } = await supabase.from('pros').select('avatar_url').eq('id', pro.id).maybeSingle();
+        if (!readError && current?.avatar_url !== publishedAvatar.url) {
+          const { error: removeError } = await avatars.remove([publishedAvatar.path]);
+          if (removeError) console.error('Unable to remove the unused Pro avatar:', removeError);
+        }
+      }
+      setNotice(`Could not update ${pro.fullName}: ${error?.message ?? 'Pro was not available to this account.'}`);
+      setBusyId(null);
+      return;
+    }
+    const roleError = approved && pro.userId
+      ? (await supabase.from('profiles').update({ role: 'pro' }).eq('id', pro.userId).eq('role', 'customer')).error
+      : null;
     await logAudit(approved ? 'pro_approved_founding' : 'pro_rejected', 'pro', pro.id, { status: pro.status, is_founding_pro: pro.isFoundingPro }, patch);
-    setNotice(approved ? `${pro.fullName} approved as Founding Pro. The recorded promotion end date is ${dateLabel(promoEnds)}; checkout does not yet apply a promotional rate.` : `${pro.fullName} rejected.`);
-    setBusyId(null); void load();
+    setBusyId(null);
+    await load();
+    setNotice(roleError
+      ? `${pro.fullName} approved, but the account role could not be updated: ${roleError.message}`
+      : approved ? `${pro.fullName} approved as Founding Pro. The recorded promotion end date is ${dateLabel(promoEnds)}; checkout does not yet apply a promotional rate.` : `${pro.fullName} rejected.`);
   }
 
   async function updatePro(pro: FoundingPro, patch: { status: 'suspended' } | { badge_tier: string }) {
@@ -433,7 +478,7 @@ function FoundingProTab() {
   return (
     <div className="space-y-5">
       {notice && <p role="status" className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{notice}</p>}
-      <SectionCard title="Founding Pros — review queue" subtitle="Approval assigns the Founding Pro badge and tier, records a 60-day promotion end date, and publishes the pro. Checkout does not yet apply a promotional rate.">
+      <SectionCard title="Founding Pros — review queue" subtitle="Approval assigns the Founding Pro badge and tier, records a 60-day promotion end date, and publishes the pro with their verification selfie as the public profile photo. Checkout does not yet apply a promotional rate.">
         <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Review filters">
           {(['pending', 'approved', 'rejected', 'suspended'] as FoundingFilter[]).map((f) => (
             <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} className={`rounded-xl px-4 py-2 text-sm font-bold capitalize ${filter === f ? 'bg-emerald-600 text-white' : 'border border-slate-200 text-slate-600 hover:border-emerald-300'}`}>{f}</button>
@@ -1170,7 +1215,7 @@ export default function AdminPage() {
   return (
     <main className="mx-auto w-full min-w-0 max-w-7xl space-y-6 px-4 py-8 [overflow-wrap:anywhere] sm:px-6">
       <header>
-        <p className="text-sm font-bold uppercase tracking-wide text-emerald-700">LifeCrew</p>
+        <p className="text-sm font-bold uppercase tracking-wide text-emerald-700"><BrandWordmark /></p>
         <h1 className="mt-1 text-3xl font-extrabold text-slate-900">Admin Console</h1>
         <p className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-bold ${paymentEnvironment === 'live' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>Payments: {paymentEnvironment === 'live' ? 'Live' : paymentEnvironment === 'test' ? 'Test / Sandbox' : paymentEnvironment === 'preview' ? 'Preview (no Stripe key)' : 'Unknown'}</p>
         <p className="mt-2 text-sm text-slate-600">Manage platform operations, payouts, bookings, and compliance.</p>

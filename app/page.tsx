@@ -22,6 +22,7 @@ import ProLeadsPanel from "./pro-leads-panel";
 import { getLeadCopy } from "@/lib/lifemarket/lead-copy";
 import { LEGAL_VERSION } from "@/lib/lifemarket/legal";
 import { useLanguage } from "./language-provider";
+import { BrandText } from "./brand-wordmark";
 import { translateKnown } from "@/lib/lifemarket/translations";
 import {
   clearResolvedBookingConflicts,
@@ -1689,77 +1690,6 @@ function normalizeDbProvider(row: DbProviderRow): Provider {
   };
 }
 
-function approvedApplicationProviders(): Provider[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const applications = JSON.parse(
-      window.localStorage.getItem("life-market-pro-applications") ?? "[]",
-    ) as Array<{
-      id: string;
-      businessName: string;
-      fullName: string;
-      category: string;
-      zipCodes: string[];
-      hourlyRate?: number;
-      bio?: string;
-      avatarUrl?: string | null;
-      verificationPhotoUrl?: string | null;
-      cslbLicenseNumber: string;
-      insuranceVerified: boolean;
-      backgroundCheckCommitted: boolean;
-      basePrice: number;
-      addOns: Array<{ label: string; price: number }>;
-      portfolio?: PortfolioItem[];
-      status: string;
-    }>;
-    if (!Array.isArray(applications)) return [];
-    return applications
-      .filter((application) => application.status === "Approved & Published")
-      .flatMap((application) =>
-        application.zipCodes.map((zipCode, index) => {
-          const categoryId = normalizeCategory(application.category);
-          const basePrice = Number(application.basePrice) || 0;
-          return {
-            id: `${application.id}-${index}`,
-            full_name: application.fullName,
-            business_name: application.businessName,
-            category: application.category,
-            categoryId,
-            zip_code: zipCode,
-            city: "Los Angeles",
-            bio: application.bio,
-            avatar_url:
-              application.avatarUrl ?? application.verificationPhotoUrl ?? null,
-            hourly_rate:
-              Number(application.hourlyRate) || roundMoney(basePrice / 2),
-            base_price: basePrice,
-            rating: 5,
-            review_count: 0,
-            cslb_license_number: application.cslbLicenseNumber || null,
-            cslb_verified: Boolean(application.cslbLicenseNumber),
-            insurance_verified: application.insuranceVerified,
-            status: "approved",
-            completed_jobs: 0,
-            cancelled_jobs: 0,
-            background_checked: application.backgroundCheckCommitted,
-            insured: application.insuranceVerified,
-            portfolio: storedPortfolio(
-              `${application.id}-${index}`,
-              application.portfolio ?? [],
-            ),
-            custom_addons: application.addOns.map((addOn, addOnIndex) => ({
-              id: `${application.id}-addon-${addOnIndex}`,
-              label: addOn.label,
-              price: Number(addOn.price) || 0,
-            })),
-          };
-        }),
-      );
-  } catch {
-    return [];
-  }
-}
-
 export default function HomePage() {
   const { t, known, locale, language } = useLanguage();
   const commissionRatesStatus = useCommissionRates();
@@ -2790,12 +2720,7 @@ export default function HomePage() {
         }));
         const supabase = getSupabaseClient();
         if (!supabase) {
-          setProviders(
-            withCustomerReviewStats(
-              [...approvedApplicationProviders(), ...samples],
-              savedReviews,
-            ),
-          );
+          setProviders(withCustomerReviewStats(samples, savedReviews));
           return;
         }
 
@@ -3251,17 +3176,6 @@ export default function HomePage() {
           );
         });
     }
-    function syncApplications() {
-      if (isSupabaseConfigured) return;
-      const approved = withCustomerReviewStats(
-        approvedApplicationProviders(),
-        readCustomerReviews(),
-      );
-      setProviders((current) => [
-        ...approved,
-        ...current.filter((provider) => !provider.id.startsWith("pro-")),
-      ]);
-    }
     window.addEventListener("life-market:open-bookings", openBookings);
     window.addEventListener("life-market:open-pro-dashboard", openProDashboard);
     window.addEventListener("life-market:close-pro-dashboard", closeProDashboard);
@@ -3271,10 +3185,6 @@ export default function HomePage() {
     );
     window.addEventListener("life-market:bookings-change", syncBookings);
     window.addEventListener("life-market:auth-change", syncBookings);
-    window.addEventListener(
-      "life-market:applications-change",
-      syncApplications,
-    );
     window.addEventListener("storage", syncBookings);
     return () => {
       window.clearTimeout(timer);
@@ -3293,10 +3203,6 @@ export default function HomePage() {
       );
       window.removeEventListener("life-market:bookings-change", syncBookings);
       window.removeEventListener("life-market:auth-change", syncBookings);
-      window.removeEventListener(
-        "life-market:applications-change",
-        syncApplications,
-      );
       window.removeEventListener("storage", syncBookings);
     };
   }, []);
@@ -5014,7 +4920,7 @@ export default function HomePage() {
     notificationBookingCode,
   ]);
 
-  function displayNotice(message: string) {
+  function formatNotice(message: string) {
     const prefixes = [
       ["Could not save notification: ", "Could not save notification: {error}"],
       [
@@ -5104,6 +5010,10 @@ export default function HomePage() {
       return `${translated} ${known(LA_AREA_MESSAGE)}`;
     }
     return known(message);
+  }
+
+  function displayNotice(message: string) {
+    return <BrandText text={formatNotice(message)} />;
   }
 
   function displayNotificationBody(notification: LifeMarketNotification) {
@@ -6188,7 +6098,7 @@ onClick={async () => {
                                   {review.service} · {review.date}
                                 </p>
                                 <p className="mt-1 text-xs text-slate-700">
-                                  {review.text}
+                                  <BrandText text={review.text} />
                                 </p>
                               </article>
                             ))}
@@ -6872,7 +6782,7 @@ onClick={async () => {
               className="scroll-mt-24 rounded-3xl border border-emerald-100 bg-gradient-to-br from-white via-white to-emerald-50/70 p-6 shadow-sm sm:p-8"
             >
               <h2 className="text-xl font-bold tracking-tight">
-                {t("How LifeCrew Works")}
+                <BrandText text={t("How LifeCrew Works")} />
               </h2>
               <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,2fr)]">
                 <div className="relative flex aspect-[16/10] items-center justify-center overflow-hidden rounded-2xl bg-emerald-100 lg:aspect-auto lg:min-h-72">
@@ -6960,9 +6870,9 @@ onClick={async () => {
                       {t("Book And Chat Safely In-App")}
                     </h3>
                     <p className="mt-2 text-sm leading-6 text-slate-600">
-                      {t(
+                      <BrandText text={t(
                         "Choose preferred and alternate dates, then keep messages and service details inside LifeCrew.",
-                      )}
+                      )} />
                     </p>
                   </div>
                   <div className="rounded-2xl border border-emerald-100 bg-white/80 p-4 shadow-sm sm:p-5">
@@ -7031,7 +6941,7 @@ onClick={async () => {
                       </span>
                     </div>
                     <p className="mt-4 text-sm leading-6 text-slate-700 [overflow-wrap:anywhere]">
-                      {review.text}
+                      <BrandText text={review.text} />
                     </p>
                     <p className="mt-4 text-xs font-semibold text-slate-600 [overflow-wrap:anywhere]">
                       {review.name}
@@ -7468,7 +7378,7 @@ onClick={async () => {
                           {review.service} · {review.date} · Verified booking
                         </p>
                         <p className="mt-2 text-sm leading-relaxed text-slate-700">
-                          {review.text}
+                          <BrandText text={review.text} />
                         </p>
                       </article>
                     ),
@@ -7732,7 +7642,7 @@ onClick={async () => {
                                     {known(notification.title)}
                                   </span>
                                   <span className="mt-1 block break-words text-xs">
-                                    {displayNotificationBody(notification)}
+                                    <BrandText text={displayNotificationBody(notification)} />
                                   </span>
                                   <span className="mt-1 block text-[10px] text-slate-500">
                                     {t(notification.readAt ? "Read" : "Unread")}{" "}
@@ -8198,9 +8108,9 @@ onClick={async () => {
                             />
                           ) : (
                             <p className="mt-1 text-xs text-sky-700">
-                              {t(
+                              <BrandText text={t(
                                 "No messages yet. Booking remains inside LifeCrew.",
-                              )}
+                              )} />
                             </p>
                           )}
                           <MessageComposer
@@ -8276,9 +8186,9 @@ onClick={async () => {
                               {t("Open Dispute")}
                             </button>
                             <p className="mt-1 text-[10px] text-slate-500">
-                              {t(
+                              <BrandText text={t(
                                 "Open a formal dispute with LifeCrew if something went wrong with this job.",
-                              )}
+                              )} />
                             </p>
                           </div>
                         )}
@@ -8835,9 +8745,9 @@ onClick={async () => {
                         {t("Message {name}", { name: selectedPro.full_name })}
                       </h3>
                       <p className="mt-1 text-xs text-sky-900">
-                        {t(
+                        <BrandText text={t(
                           "All messages, quotes, and bookings stay inside LifeCrew to protect your CSLB/insurance coverage and cancellation guarantee",
-                        )}
+                        )} />
                       </p>
                     </div>
                     <span className="shrink-0 rounded-full bg-white px-2 py-1 text-[10px] font-bold text-sky-700">
@@ -8870,7 +8780,7 @@ onClick={async () => {
                       role="alert"
                       className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"
                     >
-                      {contactWarning}
+                      <BrandText text={contactWarning} />
                     </p>
                   )}
                 </div>
@@ -9044,9 +8954,9 @@ onClick={async () => {
                 ) : (
                   <p className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                     ✓{" "}
-                    {t(
+                    <BrandText text={t(
                       "Under the $1,000 CSLB threshold — covered by LifeCrew’s protection fee, background-checked & insured pros.",
-                    )}
+                    )} />
                   </p>
                 )}
 
@@ -9128,9 +9038,9 @@ onClick={async () => {
                     </li>
                   </ul>
                   <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-xs font-medium text-sky-800">
-                    {t(
+                    <BrandText text={t(
                       "All communication & payment protection stay inside LifeCrew.",
-                    )}
+                    )} />
                   </p>
                 </div>
 

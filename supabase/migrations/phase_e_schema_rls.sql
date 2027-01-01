@@ -228,9 +228,29 @@ alter table public.bookings
       'refunded'
     ));
 
+-- Existing databases may store these columns as text; blank or invalid values become null.
+create or replace function pg_temp.safe_to_date(value text)
+returns date
+language plpgsql
+as $$
+begin
+  if btrim(value) ~ '^\d{4}-\d{2}-\d{2}($|[ T])' then
+    return left(btrim(value), 10)::date;
+  end if;
+  return null;
+exception
+  when datetime_field_overflow or invalid_datetime_format then
+    return null;
+end;
+$$;
+
 update public.bookings
-set service_date = coalesce(service_date, preferred_date, created_at::date, current_date)
-where service_date is null;
+set service_date = coalesce(
+  pg_temp.safe_to_date(preferred_date::text),
+  created_at::date,
+  current_date
+)
+where nullif(btrim(service_date::text), '') is null;
 alter table public.bookings
   alter column service_date set default current_date,
   alter column service_date set not null;
@@ -278,37 +298,37 @@ begin
   new.body := regexp_replace(
     original_body,
     '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}',
-    '[email hidden - stay inside Life Market]',
+    '[email hidden - stay inside LifeCrew]',
     'gi'
   );
   new.body := regexp_replace(
     new.body,
     '((https?://)?(www\.)?(venmo\.com|paypal\.me|cash\.app|cashapp\.com|zellepay\.com)/[^[:space:]]+)',
-    '[off-platform payment link hidden - stay inside Life Market]',
+    '[off-platform payment link hidden - stay inside LifeCrew]',
     'gi'
   );
   new.body := regexp_replace(
     new.body,
     '([+]?[[:space:].-]*1[[:space:].-]*)?(\(?[0-9]{3}\)?[[:space:].-]*)[0-9]{3}[[:space:].-]*[0-9]{4}',
-    '[phone hidden - stay inside Life Market]',
+    '[phone hidden - stay inside LifeCrew]',
     'g'
   );
   new.body := regexp_replace(
     new.body,
     '\m(venmo|zelle|cash[[:space:]]*app|cashapp|paypal)\M',
-    '[off-platform payment service hidden - stay inside Life Market]',
+    '[off-platform payment service hidden - stay inside LifeCrew]',
     'gi'
   );
   new.body := regexp_replace(
     new.body,
     '(^|[^A-Za-z0-9._%+-])@[A-Za-z0-9][A-Za-z0-9._-]{1,}',
-    E'\\1[off-platform handle hidden - stay inside Life Market]',
+    E'\\1[off-platform handle hidden - stay inside LifeCrew]',
     'gi'
   );
   new.body := regexp_replace(
     new.body,
     '(^|[^A-Za-z0-9_])\$[A-Za-z][A-Za-z0-9_]{2,}',
-    E'\\1[off-platform handle hidden - stay inside Life Market]',
+    E'\\1[off-platform handle hidden - stay inside LifeCrew]',
     'gi'
   );
   new.content := new.body;

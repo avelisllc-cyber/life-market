@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useLanguage } from '../language-provider';
+import { BrandWordmark } from '../brand-wordmark';
 import { filterHelpFaqs, HELP_CATEGORIES, type HelpAudience, type HelpCategory } from '@/lib/lifemarket/help';
 
 const CATEGORY_ICONS: Record<HelpCategory, string> = {
@@ -21,7 +22,7 @@ export default function HelpPage() {
     <main className="flex-1 bg-slate-50 pb-16">
       <div className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-800 px-4 pb-20 pt-12 text-white sm:px-6 sm:pb-24 sm:pt-16">
         <div className="mx-auto max-w-5xl">
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-200">{t('Help Center')} · LifeCrew</p>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-200">{t('Help Center')} · <span className="rounded bg-white px-1"><BrandWordmark /></span></p>
           <h1 className="font-heading mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">{t('How Can We Help?')}</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-emerald-50/90 sm:text-base">
             {t('Answers for your Los Angeles home services, all in one place.')}
@@ -108,7 +109,7 @@ export default function HelpPage() {
             <p className="mt-1 text-xs text-emerald-800">{t('Email support@avelisllc.com')}</p>
           </div>
           <a
-            href="mailto:support@avelisllc.com?subject=Life%20Market%20Support"
+            href="mailto:support@avelisllc.com?subject=LifeCrew%20Support"
             className="inline-flex shrink-0 items-center justify-center rounded-xl bg-gradient-to-r from-emerald-700 to-teal-700 px-5 py-3 text-sm font-bold text-white shadow-md shadow-emerald-900/15 transition hover:from-emerald-800 hover:to-teal-800"
           >
             {t('Contact Support')} <span aria-hidden="true" className="ml-2">↗</span>

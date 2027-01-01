@@ -1,4 +1,13 @@
 import type { CapacitorConfig } from "@capacitor/cli";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+// The Capacitor CLI does not read .env files itself. Shell variables win over
+// .env.local, which wins over .env.
+for (const file of [".env.local", ".env"]) {
+  const path = join(__dirname, file);
+  if (existsSync(path)) process.loadEnvFile(path);
+}
 
 /**
  * Capacitor configuration for life-market.
@@ -9,6 +18,9 @@ import type { CapacitorConfig } from "@capacitor/cli";
  * back to the bundled `webDir` (the static files in `public`).
  */
 const serverUrl = process.env.CAPACITOR_SERVER_URL?.trim();
+if (!serverUrl) {
+  console.warn("CAPACITOR_SERVER_URL is not set: the app will only show the static loading page in public/.");
+}
 
 // Plain HTTP is only allowed for local development hosts (Android emulator
 // loopback 10.0.2.2 and localhost). Any other URL keeps cleartext disabled.
