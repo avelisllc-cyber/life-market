@@ -17,7 +17,7 @@ const isLocalHttpUrl = (url: string): boolean =>
 
 const capacitorConfig: CapacitorConfig = {
   appId: "com.avelis.lifemarket",
-  appName: "lifemarket",
+  appName: "LifeCrew",
   webDir: "public",
   server: {
     // Explicit https origin for the Android WebView (Capacitor default, pinned here).
@@ -48,7 +48,7 @@ const capacitorConfig: CapacitorConfig = {
       available: true,
     },
     SplashScreen: {
-      // Native splash matches the LifeMarket web background and shows no spinner or delay.
+      // Native splash matches the LifeCrew web background and shows no spinner or delay.
       launchShowDuration: 0,
       launchAutoHide: true,
       backgroundColor: "#FAF8F5",

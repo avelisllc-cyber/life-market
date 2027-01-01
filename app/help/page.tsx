@@ -21,7 +21,7 @@ export default function HelpPage() {
     <main className="flex-1 bg-slate-50 pb-16">
       <div className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-teal-800 px-4 pb-20 pt-12 text-white sm:px-6 sm:pb-24 sm:pt-16">
         <div className="mx-auto max-w-5xl">
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-200">{t('Help Center')} · Life Market</p>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-emerald-200">{t('Help Center')} · LifeCrew</p>
           <h1 className="font-heading mt-3 text-3xl font-extrabold tracking-tight sm:text-5xl">{t('How Can We Help?')}</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-emerald-50/90 sm:text-base">
             {t('Answers for your Los Angeles home services, all in one place.')}

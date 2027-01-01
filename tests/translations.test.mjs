@@ -78,9 +78,9 @@ test('storefront headings and badges use localized title case without changing a
   assert.equal(translate('en', 'Categories'), 'Categories');
   assert.equal(translate('es', 'Categories'), 'Categorías');
   assert.equal(translate('zh', 'Categories'), '服务类别');
-  assert.equal(translate('en', 'How Life Market Works'), 'How Life Market Works');
-  assert.equal(translate('es', 'How Life Market Works'), 'Cómo Funciona Life Market');
-  assert.equal(translate('zh', 'How Life Market Works'), 'Life Market 服务流程');
+  assert.equal(translate('en', 'How LifeCrew Works'), 'How LifeCrew Works');
+  assert.equal(translate('es', 'How LifeCrew Works'), 'Cómo Funciona LifeCrew');
+  assert.equal(translate('zh', 'How LifeCrew Works'), 'LifeCrew 服务流程');
   assert.equal(translate('en', 'Help'), 'Help');
   assert.equal(translate('es', 'Help'), 'Ayuda');
   assert.equal(translate('zh', 'Help'), '帮助');

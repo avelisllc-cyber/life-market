@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Terms of Service | Life Market',
+  title: 'Terms of Service | LifeCrew',
 };
 
 export default function TermsPage() {
@@ -11,7 +11,7 @@ export default function TermsPage() {
         <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Legal</p>
         <h1 className="mt-1 text-3xl font-extrabold text-slate-900">Terms of Service</h1>
         <p className="mt-2 text-sm text-slate-500">
-          Life Market is a home-services marketplace operated by Avelis LLC (“Avelis”). These terms apply when you use Life Market, which is initially launching in Los Angeles neighborhoods and eligible Los Angeles ZIP codes. Avelis may, at its sole discretion and without obligation or guaranteed timeline, expand service availability to additional areas within the State of California in the future. Formal legal counsel review is recommended prior to public launch.
+          LifeCrew is a home-services marketplace operated by Avelis LLC (“Avelis”). These terms apply when you use LifeCrew, which is initially launching in Los Angeles neighborhoods and eligible Los Angeles ZIP codes. Avelis may, at its sole discretion and without obligation or guaranteed timeline, expand service availability to additional areas within the State of California in the future. Formal legal counsel review is recommended prior to public launch.
         </p>
       </header>
 
@@ -22,7 +22,7 @@ export default function TermsPage() {
         </p>
         <h2 className="text-lg font-bold text-slate-900">Marketplace role</h2>
         <p>
-          Avelis, through the Life Market service, provides a marketplace and booking tools for
+          Avelis, through the LifeCrew service, provides a marketplace and booking tools for
           customers and independent service professionals (“Pros”). Unless a separate written
           agreement says otherwise, a Pro—not Avelis—provides and is responsible for the contracted
           home service. Avelis does not guarantee a Pro&apos;s availability, work quality, license,
@@ -46,7 +46,7 @@ export default function TermsPage() {
         <h2 className="text-lg font-bold text-slate-900">Bookings, prices, and custom quotes</h2>
         <p>
           Customers may book directly at the listed hourly or base price, with the selected service
-          duration, add-ons, and any disclosed platform or Life Market protection fees shown in the
+          duration, add-ons, and any disclosed platform or LifeCrew protection fees shown in the
           booking breakdown. Before booking, customers may use in-app messages to clarify scope or
           request an optional custom quote. A message or estimate alone does not change the displayed
           total; use the amount and scope recorded in the booking confirmation. Do not start
@@ -67,7 +67,7 @@ export default function TermsPage() {
         </h2>
         <p>
           In Live Mode, customer payments are processed through Stripe Checkout. This version of
-          Life Market does not hold customer funds for delayed release or make Stripe transfers to
+          LifeCrew does not hold customer funds for delayed release or make Stripe transfers to
           Pros. Any refund must be initiated through Stripe under the cancellation policy; a booking
           status or checklist update alone does not prove a charge, transfer, or refund. Demo Mode
           does not process real payments.
@@ -147,8 +147,8 @@ export default function TermsPage() {
           itself perform home services. To the maximum extent permitted by law, Avelis is not liable for the
           acts or omissions of any Pro, the quality, timing, or outcome of any work, or any indirect,
           incidental, consequential, special, or punitive damages. Avelis total liability for claims relating
-          to Life Market is limited to the greater of (a) the platform fees you paid to Avelis in the 12 months
-          before the claim arose, or (b) $100. Life Market is provided on an &quot;as is&quot; and &quot;as
+          to LifeCrew is limited to the greater of (a) the platform fees you paid to Avelis in the 12 months
+          before the claim arose, or (b) $100. LifeCrew is provided on an &quot;as is&quot; and &quot;as
           available&quot; basis, without warranties beyond those that cannot be disclaimed under applicable law.
         </p>
 
@@ -157,7 +157,7 @@ export default function TermsPage() {
           Avelis may warn, restrict, suspend, or terminate an account, remove a listing, or withhold access if
           we reasonably believe a user has: violated these Terms or a booking agreement; bypassed contact
           masking or attempted to share phone numbers, email addresses, or payment handles to move a booking
-          off-platform; requested or made off-platform payment for a Life Market booking; provided false,
+          off-platform; requested or made off-platform payment for a LifeCrew booking; provided false,
           altered, or misleading credentials, licenses, insurance, or identity information; engaged in fraud,
           misrepresentation, or harassment; or created a safety or fraud risk for customers, Pros, or others.
           Where lawful and appropriate, we will give notice of the reason and an opportunity to respond, but we

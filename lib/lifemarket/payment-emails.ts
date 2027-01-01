@@ -62,7 +62,7 @@ export async function sendPaymentConfirmationEmails(
   const code = String(booking.code ?? booking.id);
 
   const customerBody = t(
-    'Hello {customerName},\n\nYour payment for Life Market booking {bookingCode} has been confirmed.\n\nService: {service}\nService date: {serviceDate}\nTotal charged: {totalAmount}\nService address: {customerAddress}, {customerCity}, {customerZip}\n\nSave this email as your payment receipt. This booking was paid through Stripe Checkout. Pro payouts are handled separately under your booking terms and are not automatic transfers.\n\nAll communication and payments stay inside Life Market. For questions about this booking, contact support@avelisllc.com or use in-app messages.\n\n— Life Market, operated by Avelis LLC',
+    'Hello {customerName},\n\nYour payment for LifeCrew booking {bookingCode} has been confirmed.\n\nService: {service}\nService date: {serviceDate}\nTotal charged: {totalAmount}\nService address: {customerAddress}, {customerCity}, {customerZip}\n\nSave this email as your payment receipt. This booking was paid through Stripe Checkout. Pro payouts are handled separately under your booking terms and are not automatic transfers.\n\nAll communication and payments stay inside LifeCrew. For questions about this booking, contact support@avelisllc.com or use in-app messages.\n\n— LifeCrew, operated by Avelis LLC',
     {
       customerName,
       bookingCode: code,
@@ -119,7 +119,7 @@ export async function sendPaymentConfirmationEmails(
   }
 
   const proBody = t(
-    'Hello {providerName},\n\nThe customer has paid for Life Market booking {bookingCode}.\n\nService: {service}\nService date: {serviceDate}\nCustomer: {customerName} ({customerEmail})\nTotal: {totalAmount}\n\nThe booking is confirmed. Coordinate timing and service details through Life Market messages. Keep all communication and payment inside Life Market to protect your coverage.\n\nPayouts are handled separately under your booking terms and are not automatic transfers.\n\n— Life Market, operated by Avelis LLC',
+    'Hello {providerName},\n\nThe customer has paid for LifeCrew booking {bookingCode}.\n\nService: {service}\nService date: {serviceDate}\nCustomer: {customerName} ({customerEmail})\nTotal: {totalAmount}\n\nThe booking is confirmed. Coordinate timing and service details through LifeCrew messages. Keep all communication and payment inside LifeCrew to protect your coverage.\n\nPayouts are handled separately under your booking terms and are not automatic transfers.\n\n— LifeCrew, operated by Avelis LLC',
     {
       providerName,
       bookingCode: code,
@@ -134,7 +134,7 @@ export async function sendPaymentConfirmationEmails(
   const proResult = proEmail
     ? await sendEmail({
         to: proEmail,
-        subject: t('Payment received — Life Market booking {bookingCode}', { bookingCode: code }),
+        subject: t('Payment received — LifeCrew booking {bookingCode}', { bookingCode: code }),
         html: proBody.replace(/\n/g, '<br>'),
         text: proBody,
       })

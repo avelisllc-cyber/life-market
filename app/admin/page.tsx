@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getSupabaseClient } from '@/lib/supabase/client';
@@ -1170,7 +1170,7 @@ export default function AdminPage() {
   return (
     <main className="mx-auto w-full min-w-0 max-w-7xl space-y-6 px-4 py-8 [overflow-wrap:anywhere] sm:px-6">
       <header>
-        <p className="text-sm font-bold uppercase tracking-wide text-emerald-700">Life Market</p>
+        <p className="text-sm font-bold uppercase tracking-wide text-emerald-700">LifeCrew</p>
         <h1 className="mt-1 text-3xl font-extrabold text-slate-900">Admin Console</h1>
         <p className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-bold ${paymentEnvironment === 'live' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>Payments: {paymentEnvironment === 'live' ? 'Live' : paymentEnvironment === 'test' ? 'Test / Sandbox' : paymentEnvironment === 'preview' ? 'Preview (no Stripe key)' : 'Unknown'}</p>
         <p className="mt-2 text-sm text-slate-600">Manage platform operations, payouts, bookings, and compliance.</p>

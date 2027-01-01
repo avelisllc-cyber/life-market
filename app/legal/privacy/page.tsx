@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy & CCPA Notice | Life Market',
+  title: 'Privacy Policy & CCPA Notice | LifeCrew',
 };
 
 export default function PrivacyPage() {
@@ -11,7 +11,7 @@ export default function PrivacyPage() {
         <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">Legal</p>
         <h1 className="mt-1 text-3xl font-extrabold text-slate-900">Privacy Policy &amp; CCPA Notice</h1>
         <p className="mt-2 text-sm text-slate-500">
-          Life Market is a home-services marketplace operated by Avelis LLC (“Avelis”), initially serving Los Angeles neighborhoods and eligible Los Angeles ZIP codes, with potential phased expansion to other areas of California at Avelis&apos;s sole discretion. This notice explains how Avelis handles information in Demo and Live Modes. Formal legal counsel review is recommended prior to public launch.
+          LifeCrew is a home-services marketplace operated by Avelis LLC (“Avelis”), initially serving Los Angeles neighborhoods and eligible Los Angeles ZIP codes, with potential phased expansion to other areas of California at Avelis&apos;s sole discretion. This notice explains how Avelis handles information in Demo and Live Modes. Formal legal counsel review is recommended prior to public launch.
         </p>
       </header>
 
@@ -22,7 +22,7 @@ export default function PrivacyPage() {
         </p>
         <h2 className="text-lg font-bold text-slate-900">Information and purposes</h2>
         <p>
-          Life Market may process account identifiers and contact details, Pro business and license
+          LifeCrew may process account identifiers and contact details, Pro business and license
           information, service ZIP codes and addresses, booking and payment references, messages,
           ratings and reviews, checklist and service-proof records, and photos users choose to
           provide. We use this information to create accounts, match customers with Pros, arrange and
@@ -36,7 +36,7 @@ export default function PrivacyPage() {
           registration step. Gallery or pre-saved uploads are not accepted for this verification
           photo, and the image must accurately depict the person registering. Applicants also submit
           a driver&apos;s license (front and back) or passport image. With the applicant&apos;s consent,
-          authorized administrators review these images to assess identity. Life Market does not
+          authorized administrators review these images to assess identity. LifeCrew does not
           represent that it performs facial recognition or independently verifies government records.
         </p>
         <p>
@@ -50,16 +50,16 @@ export default function PrivacyPage() {
         <p>
           Live Mode relies on Supabase for account, database, and photo storage services and Stripe
           Checkout for payment processing. Stripe collects payment details through its Checkout
-          experience; Life Market receives transaction references and booking-related information,
+          experience; LifeCrew receives transaction references and booking-related information,
           not a copy of the full card number. We share only information needed to operate the service
           with relevant Pros and service providers. Demo Mode stores prototype records in browser
           localStorage and processes no real payment.
         </p>
         <p>
           In Live Mode, customer payments are processed through Stripe Checkout. This version of
-          Life Market does not hold funds for delayed release or make Stripe transfers to Pros.
+          LifeCrew does not hold funds for delayed release or make Stripe transfers to Pros.
           Refunds, when applicable, must be processed through Stripe under the booking and
-          cancellation terms. Life Market does not store full payment-card information.
+          cancellation terms. LifeCrew does not store full payment-card information.
         </p>
 
         <h2 className="text-lg font-bold text-slate-900">Messages, masking, and service records</h2>

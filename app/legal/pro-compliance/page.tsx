@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Pro Compliance: Independent Contractor, CSLB & Marketplace Policy | Life Market',
+  title: 'Pro Compliance: Independent Contractor, CSLB & Marketplace Policy | LifeCrew',
 };
 
 export default function ProCompliancePage() {
@@ -13,7 +13,7 @@ export default function ProCompliancePage() {
           Pro Independent Contractor &amp; Compliance Agreement
         </h1>
         <p className="mt-2 text-sm text-slate-500">
-          Life Market is a home-services marketplace operated by Avelis LLC (“Avelis”). This agreement applies to Pros who create a listing or accept work through Life Market. Life Market is initially launching in eligible Los Angeles neighborhoods and ZIP codes, and Avelis may expand platform availability to other areas within California at its sole discretion without commitment to a specific timeline. Formal legal counsel review is recommended prior to public launch.
+          LifeCrew is a home-services marketplace operated by Avelis LLC (“Avelis”). This agreement applies to Pros who create a listing or accept work through LifeCrew. LifeCrew is initially launching in eligible Los Angeles neighborhoods and ZIP codes, and Avelis may expand platform availability to other areas within California at its sole discretion without commitment to a specific timeline. Formal legal counsel review is recommended prior to public launch.
         </p>
       </header>
 
@@ -59,7 +59,7 @@ export default function ProCompliancePage() {
           HVAC, plumbing, electrical, EV-charger installation, and other regulated work may also
           require a license based on the trade and scope. Pros must enter accurate license
           information, use it only for work within the license classification, and comply with
-          applicable permit and contract requirements. Life Market&apos;s $1,000 notice is a prompt
+          applicable permit and contract requirements. LifeCrew&apos;s $1,000 notice is a prompt
           to verify compliance, not a legal determination or substitute for CSLB guidance.
         </p>
 
@@ -68,13 +68,13 @@ export default function ProCompliancePage() {
           Pros must maintain active general liability insurance appropriate to the services they
           offer, provide truthful information, and promptly update expired, changed, or suspended
           credentials. A submitted confirmation or marketplace badge does not necessarily mean an
-          insurer or government agency independently verified every detail. Life Market may request
+          insurer or government agency independently verified every detail. LifeCrew may request
           supporting proof, restrict a listing, or suspend access while a credential or safety
           concern is reviewed.
         </p>
         <p>
           Background-check status is shown as reported and is limited to the recorded status and
-          date; Life Market does not display raw reports on Pro profiles. If no completed check is
+          date; LifeCrew does not display raw reports on Pro profiles. If no completed check is
           documented, the profile states: “Background check status: Not documented yet. Verification
           status is shown as reported.” When a completion status is recorded, the profile states:
           “Background check status: Completed (status recorded). Does not guarantee future conduct or
@@ -136,14 +136,14 @@ export default function ProCompliancePage() {
           work or purchase additional materials without a written in-app agreement. Phone numbers,
           email addresses, and off-platform payment handles may be automatically masked. Keep
           customer communication, quote changes, scheduling, completion checklists, and payment
-          discussions in Life Market. Follow the Terms of Service and cancellation policy presented
+          discussions in LifeCrew. Follow the Terms of Service and cancellation policy presented
           to customers at booking.
         </p>
 
         <h2 className="text-lg font-bold text-slate-900">Platform status and payment records</h2>
         <p>
           In Live Mode, customer payments are processed through Stripe Checkout. This version of
-          Life Market does not hold customer funds for delayed release or make Stripe transfers to
+          LifeCrew does not hold customer funds for delayed release or make Stripe transfers to
           Pros. Demo Mode does not process real payments. A checklist or payment-status label does
           not itself prove a charge, transfer, or refund. Pros must rely on applicable Stripe and
           booking records for payment status and must not request off-platform payment for a Life
@@ -172,7 +172,7 @@ export default function ProCompliancePage() {
 
         <h2 className="text-lg font-bold text-slate-900">Background check notice (if applicable)</h2>
         <p>
-          Life Market does not currently obtain third-party background checks through a consumer reporting
+          LifeCrew does not currently obtain third-party background checks through a consumer reporting
           agency. If that changes, Avelis will provide a separate written disclosure and obtain separate written
           authorization before requesting any consumer report or investigative consumer report, as required by
           the federal Fair Credit Reporting Act (FCRA) and the California Investigative Consumer Reporting

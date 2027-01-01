@@ -1506,7 +1506,7 @@ function reviewsFor(
             rating: 5,
             date: "Nov 16, 2026",
             service: "Optional add-on",
-            text: "Professional, respectful, and easy to coordinate through Life Market.",
+            text: "Professional, respectful, and easy to coordinate through LifeCrew.",
           },
         ]
       : []),
@@ -1634,7 +1634,7 @@ function storedPortfolio(
       return sample &&
         item.imageDataUrl.startsWith("data:image/svg+xml") &&
         item.imageDataUrl.includes(
-          encodeURIComponent("Life Market Pro Portfolio"),
+          encodeURIComponent("LifeCrew Pro Portfolio"),
         )
         ? sample
         : item;
@@ -4460,7 +4460,7 @@ export default function HomePage() {
     setInAppMessage(result.value);
     setContactWarning(
       result.wasFiltered
-        ? "For your payment protection and Los Angeles service coverage, keep all communication and payments inside Life Market. Contact details and payment handles were masked."
+        ? "For your payment protection and Los Angeles service coverage, keep all communication and payments inside LifeCrew. Contact details and payment handles were masked."
         : "",
     );
   }
@@ -4605,6 +4605,14 @@ export default function HomePage() {
           ? `${bookingZip} is not a Los Angeles ZIP code. ${LA_AREA_MESSAGE}`
           : "Enter the Los Angeles ZIP code where the service will take place.",
       );
+      return;
+    }
+    if (!customerName.trim()) {
+      setStatusMsg("Enter your name so the Pro knows who to expect.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim())) {
+      setStatusMsg("Enter a valid email address for your booking confirmation.");
       return;
     }
     if (customerAddress.trim() && !customerCity.trim()) {
@@ -5958,7 +5966,7 @@ onClick={async () => {
                                 )
                               }
                               onPreview={setImagePreview}
-                              placeholder={t("Reply through Life Market...")}
+                              placeholder={t("Reply through LifeCrew...")}
                               sendLabel={t("Send in-app message")}
                               compact
                             />
@@ -6864,7 +6872,7 @@ onClick={async () => {
               className="scroll-mt-24 rounded-3xl border border-emerald-100 bg-gradient-to-br from-white via-white to-emerald-50/70 p-6 shadow-sm sm:p-8"
             >
               <h2 className="text-xl font-bold tracking-tight">
-                {t("How Life Market Works")}
+                {t("How LifeCrew Works")}
               </h2>
               <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,2fr)]">
                 <div className="relative flex aspect-[16/10] items-center justify-center overflow-hidden rounded-2xl bg-emerald-100 lg:aspect-auto lg:min-h-72">
@@ -6953,7 +6961,7 @@ onClick={async () => {
                     </h3>
                     <p className="mt-2 text-sm leading-6 text-slate-600">
                       {t(
-                        "Choose preferred and alternate dates, then keep messages and service details inside Life Market.",
+                        "Choose preferred and alternate dates, then keep messages and service details inside LifeCrew.",
                       )}
                     </p>
                   </div>
@@ -8191,7 +8199,7 @@ onClick={async () => {
                           ) : (
                             <p className="mt-1 text-xs text-sky-700">
                               {t(
-                                "No messages yet. Booking remains inside Life Market.",
+                                "No messages yet. Booking remains inside LifeCrew.",
                               )}
                             </p>
                           )}
@@ -8205,7 +8213,7 @@ onClick={async () => {
                               )
                             }
                             onPreview={setImagePreview}
-                            placeholder="Send a message through Life Market..."
+                            placeholder="Send a message through LifeCrew..."
                             sendLabel="Send message"
                             compact
                           />
@@ -8269,7 +8277,7 @@ onClick={async () => {
                             </button>
                             <p className="mt-1 text-[10px] text-slate-500">
                               {t(
-                                "Open a formal dispute with Life Market if something went wrong with this job.",
+                                "Open a formal dispute with LifeCrew if something went wrong with this job.",
                               )}
                             </p>
                           </div>
@@ -8621,6 +8629,8 @@ onClick={async () => {
                     <input
                       type="text"
                       value={customerName}
+                      required
+                      autoComplete="name"
                       onChange={(e) => setCustomerName(e.target.value)}
                       placeholder={t("Customer Name")}
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
@@ -8633,6 +8643,8 @@ onClick={async () => {
                     <input
                       type="email"
                       value={customerEmail}
+                      required
+                      autoComplete="email"
                       onChange={(e) => setCustomerEmail(e.target.value)}
                       placeholder={t("Customer Email")}
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
@@ -8824,7 +8836,7 @@ onClick={async () => {
                       </h3>
                       <p className="mt-1 text-xs text-sky-900">
                         {t(
-                          "All messages, quotes, and bookings stay inside Life Market to protect your CSLB/insurance coverage and cancellation guarantee",
+                          "All messages, quotes, and bookings stay inside LifeCrew to protect your CSLB/insurance coverage and cancellation guarantee",
                         )}
                       </p>
                     </div>
@@ -9033,7 +9045,7 @@ onClick={async () => {
                   <p className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                     ✓{" "}
                     {t(
-                      "Under the $1,000 CSLB threshold — covered by Life Market’s protection fee, background-checked & insured pros.",
+                      "Under the $1,000 CSLB threshold — covered by LifeCrew’s protection fee, background-checked & insured pros.",
                     )}
                   </p>
                 )}
@@ -9117,7 +9129,7 @@ onClick={async () => {
                   </ul>
                   <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-xs font-medium text-sky-800">
                     {t(
-                      "All communication & payment protection stay inside Life Market.",
+                      "All communication & payment protection stay inside LifeCrew.",
                     )}
                   </p>
                 </div>

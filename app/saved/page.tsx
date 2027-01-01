@@ -38,7 +38,7 @@ function normalizeSavedPros(value: unknown): SavedPro[] {
       : null;
     return [{
       id: pro.id,
-      fullName: typeof pro.fullName === 'string' ? pro.fullName : 'Life Market Pro',
+      fullName: typeof pro.fullName === 'string' ? pro.fullName : 'LifeCrew Pro',
       businessName: typeof pro.businessName === 'string' ? pro.businessName : 'Saved Pro',
       category: typeof pro.category === 'string' ? pro.category : 'Home services',
       city: typeof pro.city === 'string' ? pro.city : 'Los Angeles',

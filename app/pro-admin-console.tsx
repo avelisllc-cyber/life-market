@@ -936,7 +936,7 @@ export default function ProAdminConsole() {
                       </div>
                       <div className="rounded-2xl border border-slate-200 p-4">
                         <h4 className="font-bold">{t("Platform Rules")}</h4>
-                        <label className="mt-3 flex gap-3 rounded-xl border p-3 text-sm"><input type="checkbox" checked={form.platformCommunication} onChange={(event) => setForm({ ...form, platformCommunication: event.target.checked })} /> {t("I will keep all customer communication on Life Market and will not share direct contact details such as phone numbers or email addresses.")}</label>
+                        <label className="mt-3 flex gap-3 rounded-xl border p-3 text-sm"><input type="checkbox" checked={form.platformCommunication} onChange={(event) => setForm({ ...form, platformCommunication: event.target.checked })} /> {t("I will keep all customer communication on LifeCrew and will not share direct contact details such as phone numbers or email addresses.")}</label>
                         <label className="mt-2 flex gap-3 rounded-xl border p-3 text-sm"><input type="checkbox" checked={form.loyaltyRules} onChange={(event) => setForm({ ...form, loyaltyRules: event.target.checked })} /> {t("I agree to the tiered Pro Loyalty commission rates and platform policies.")}</label>
                         <label className="mt-2 flex gap-3 rounded-xl border p-3 text-sm">
                           <input type="checkbox" required checked={proLegalConsent} onChange={(event) => setProLegalConsent(event.target.checked)} />
@@ -1003,7 +1003,7 @@ export default function ProAdminConsole() {
                       </div>
                       <div className="rounded-2xl border border-slate-200 p-4">
                         <h4 className="font-bold">{t("Identity Document")}</h4>
-                        <p className="mt-1 text-xs text-slate-500">{t("Documents are stored privately and reviewed only by Life Market admins. You can upload from your gallery, files, or take a photo.")}</p>
+                        <p className="mt-1 text-xs text-slate-500">{t("Documents are stored privately and reviewed only by LifeCrew admins. You can upload from your gallery, files, or take a photo.")}</p>
                         <div role="radiogroup" aria-label={t('Identity document type')} className="mt-3 grid gap-2 sm:grid-cols-2">
                           {IDENTITY_DOCUMENT_OPTIONS.map((option) => (
                             <label key={option.value} className={`cursor-pointer rounded-xl border p-3 text-sm ${identityType === option.value ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200'}`}>

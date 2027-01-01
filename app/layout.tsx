@@ -22,9 +22,17 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Life Market — Los Angeles Local Home Services",
+  title: "LifeCrew — Local Home Pros",
   description:
     "Verified Los Angeles home service pros by ZIP code: cleaning, HVAC, plumbing, electrical & EV charger, handyman and junk removal — with transparent fees and CSLB license badges.",
+  applicationName: "LifeCrew",
+  openGraph: {
+    title: "LifeCrew — Local Home Pros",
+    siteName: "LifeCrew",
+  },
+  appleWebApp: {
+    title: "LifeCrew",
+  },
 };
 
 export const viewport: Viewport = {
@@ -52,7 +60,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AdminAwareShell>{children}</AdminAwareShell>
         </Suspense>
         <SiteFooter />
-        <MobileBottomNav />
+        <Suspense fallback={null}>
+          <MobileBottomNav />
+        </Suspense>
         </LanguageProvider>
       </body>
     </html>

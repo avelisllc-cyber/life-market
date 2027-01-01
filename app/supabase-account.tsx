@@ -549,7 +549,7 @@ export default function SupabaseAccount({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 id="life-market-auth-title" className="text-lg font-extrabold text-slate-900">
-                    {t("Your Life Market Account")}
+                    {t("Your LifeCrew Account")}
                   </h2>
                   <p className="mt-1 text-xs text-slate-500">
                     {t("Sign in to sync your bookings and saved details.")}
@@ -873,7 +873,7 @@ export default function SupabaseAccount({
                 {profile?.role !== 'pro' && profile?.role !== 'admin' && (
                   <form onSubmit={submitProApplication} className="mt-3 space-y-3">
                     <p className="text-xs leading-relaxed text-slate-600">
-                      Apply for Pro status. New applications remain private and pending until verified by Life Market.
+                      Apply for Pro status. New applications remain private and pending until verified by LifeCrew.
                     </p>
                     <label className="block text-xs font-semibold text-slate-700">
                       {t("Business name")}

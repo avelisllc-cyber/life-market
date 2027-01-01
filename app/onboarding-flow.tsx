@@ -26,7 +26,7 @@ const STEPS = [
   {
     eyebrow: 'Verified & Transparent',
     title: 'Los Angeles Pros, Fees Shown Upfront',
-    body: 'Book verified LA pros on Life Market and see the total before you pay.',
+    body: 'Book verified LA pros on LifeCrew and see the total before you pay.',
     accent: 'text-[#0D9458]',
     badge: 'bg-[#0D9458]',
   },
@@ -277,7 +277,7 @@ export default function OnboardingFlow() {
             >
               <img
                 src="/images/life-market-mark.png"
-                alt={t('Life Market logo')}
+                alt={t('LifeCrew logo')}
                 width={180}
                 height={180}
                 fetchPriority="high"
@@ -307,7 +307,7 @@ export default function OnboardingFlow() {
             <div className="flex items-center gap-2">
               <Image
                 src="/images/life-market-mark.png"
-                alt={t('Life Market logo')}
+                alt={t('LifeCrew logo')}
                 width={28}
                 height={28}
               />

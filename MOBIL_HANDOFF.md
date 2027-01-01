@@ -1,4 +1,4 @@
-# Life Market — Mobil 5/5: Local Testing, Signing Prep & Live-URL Handoff
+# LifeCrew — Mobil 5/5: Local Testing, Signing Prep & Live-URL Handoff
 
 > `server.url` remains **disabled**. Nothing below applies it. This is a
 > pre-store / pre-production handoff document for Avelis LLC (Los Angeles scope).

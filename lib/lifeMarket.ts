@@ -355,23 +355,23 @@ export function maskContactDetails(value: string): {
   const cashTagPattern = /(^|[^a-z0-9_])\$[a-z][a-z0-9_]{2,}/gi;
   const withHiddenEmail = value.replace(
     emailPattern,
-    '[email hidden - stay inside Life Market]'
+    '[email hidden - stay inside LifeCrew]'
   );
   const withHiddenPhone = withHiddenEmail.replace(
     phonePattern,
-    '[phone hidden - stay inside Life Market]'
+    '[phone hidden - stay inside LifeCrew]'
   );
   const withHiddenPaymentLinks = withHiddenPhone.replace(
     paymentLinkPattern,
-    '[off-platform payment link hidden - stay inside Life Market]'
+    '[off-platform payment link hidden - stay inside LifeCrew]'
   );
   const withHiddenPlatforms = withHiddenPaymentLinks.replace(
     paymentPlatformPattern,
-    '[off-platform payment service hidden - stay inside Life Market]'
+    '[off-platform payment service hidden - stay inside LifeCrew]'
   );
   const withHiddenHandles = withHiddenPlatforms
-    .replace(handlePattern, '$1[off-platform handle hidden - stay inside Life Market]')
-    .replace(cashTagPattern, '$1[off-platform handle hidden - stay inside Life Market]');
+    .replace(handlePattern, '$1[off-platform handle hidden - stay inside LifeCrew]')
+    .replace(cashTagPattern, '$1[off-platform handle hidden - stay inside LifeCrew]');
   const masked = withHiddenHandles;
   return { value: masked, wasFiltered: masked !== value };
 }

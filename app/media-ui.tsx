@@ -164,7 +164,7 @@ export function MessageComposer({
     const result = maskContactDetails(value);
     setText(result.value);
     setContactWarning(result.wasFiltered
-      ? 'For your payment protection and Los Angeles service coverage, keep all communication and payments inside Life Market. Contact details and payment handles were masked.'
+      ? 'For your payment protection and Los Angeles service coverage, keep all communication and payments inside LifeCrew. Contact details and payment handles were masked.'
       : '');
   }
 
@@ -221,7 +221,7 @@ export function MessageBubbles({
             {safeText.value && <p className="mt-0.5 whitespace-pre-wrap text-xs text-slate-800">{safeText.value}</p>}
             {showGuardNotice && (
               <p className="mt-1 text-[10px] leading-relaxed text-amber-800">
-                {t('For your payment protection and Los Angeles service coverage, keep all communication and payments inside Life Market.')}
+                {t('For your payment protection and Los Angeles service coverage, keep all communication and payments inside LifeCrew.')}
               </p>
             )}
             {message.attachments.length > 0 && (

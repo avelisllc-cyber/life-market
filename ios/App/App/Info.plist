@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>lifemarket</string>
+        <string>LifeCrew</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -49,6 +49,6 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>lifemarket uses the camera to capture a live selfie for Pro identity verification.</string>
+	<string>LifeCrew uses the camera to capture a live selfie for Pro identity verification.</string>
 </dict>
 </plist>

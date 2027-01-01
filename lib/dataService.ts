@@ -83,6 +83,7 @@ export interface BookingData {
   baseAmount?: number;
   addOnsAmount?: number;
   platformFee?: number;
+  customerPlatformFee?: number;
   protectionFee?: number;
   proPayout?: number;
   commissionRate?: number;
@@ -234,7 +235,7 @@ export function toLocalRow(row: Record<string, unknown>, index: number): Booking
     id,
     code: rawCode || `LM-2026-${id}`,
     providerId: String(row.provider_id ?? ''),
-    providerName: String(row.provider_name ?? 'Life Market Pro'),
+    providerName: String(row.provider_name ?? 'LifeCrew Pro'),
     businessName: String(row.provider_name ?? ''),
     customerId: row.customer_id ? String(row.customer_id) : undefined,
     customerName: row.customer_name ? String(row.customer_name) : undefined,
@@ -250,6 +251,7 @@ export function toLocalRow(row: Record<string, unknown>, index: number): Booking
     baseAmount: Number(row.base_amount ?? 0),
     addOnsAmount: Number(row.addons_amount ?? 0),
     platformFee: Number(row.platform_fee ?? 0),
+    customerPlatformFee: Number(row.customer_platform_fee ?? 0),
     protectionFee: Number(row.protection_fee ?? 0),
     proPayout: Number(row.pro_payout ?? 0),
     commissionRate: row.applied_commission_rate == null ? undefined : Number(row.applied_commission_rate),
@@ -904,6 +906,7 @@ export async function saveBooking(
     base_amount: booking.baseAmount ?? 0,
     addons_amount: booking.addOnsAmount ?? 0,
     platform_fee: booking.platformFee ?? 0,
+    customer_platform_fee: booking.customerPlatformFee ?? 0,
     protection_fee: booking.protectionFee ?? 0,
     pro_payout: booking.proPayout ?? 0,
     applied_commission_rate: booking.commissionRate ?? null,

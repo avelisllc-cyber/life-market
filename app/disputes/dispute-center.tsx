@@ -299,7 +299,7 @@ function RulesBox() {
         <li>
           <b>{known("Limits:")}</b>{" "}
           {known(
-            "Life Market / Avelis LLC is not a technical inspector or insurer. For major property damage or legal disputes, platform records are preserved; final legal and insurance determinations remain outside the platform.",
+            "LifeCrew / Avelis LLC is not a technical inspector or insurer. For major property damage or legal disputes, platform records are preserved; final legal and insurance determinations remain outside the platform.",
           )}
         </li>
       </ol>
@@ -1333,7 +1333,7 @@ export default function DisputeCenter({
           {caseRow.status === "External Chargeback" && (
             <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
               {known(
-                "An external card chargeback is recorded. Do not issue a duplicate refund through Life Market while it is active.",
+                "An external card chargeback is recorded. Do not issue a duplicate refund through LifeCrew while it is active.",
               )}
             </p>
           )}
@@ -1359,7 +1359,7 @@ export default function DisputeCenter({
                     <span className="absolute -left-[1.42rem] top-4 h-3 w-3 rounded-full border-2 border-white bg-emerald-600" />
                     <p className="text-xs font-bold text-slate-800">
                       {item.actor_role === "admin"
-                        ? known("Life Market Admin")
+                        ? known("LifeCrew Admin")
                         : item.actor_role === "system"
                           ? known("System")
                           : item.actor_role === "pro"

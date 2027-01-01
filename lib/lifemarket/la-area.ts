@@ -1,4 +1,4 @@
-// Service-area rules: Life Market currently serves City of Los Angeles neighborhoods only.
+// Service-area rules: LifeCrew currently serves City of Los Angeles neighborhoods only.
 
 export interface LosAngelesNeighborhood {
   id: string;
@@ -36,7 +36,7 @@ const LA_ZIP_RANGES: ReadonlyArray<readonly [number, number]> = [
 ];
 
 export const LA_AREA_MESSAGE =
-  'Life Market currently serves Los Angeles only. Enter a Los Angeles ZIP code (for example 90012) or choose an LA neighborhood.';
+  'LifeCrew currently serves Los Angeles only. Enter a Los Angeles ZIP code (for example 90012) or choose an LA neighborhood.';
 
 export function isValidLosAngelesZip(zip: string): boolean {
   const value = zip.trim();

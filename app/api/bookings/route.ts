@@ -249,7 +249,7 @@ export async function POST(request: NextRequest) {
       code, customer_id: auth.user.id, provider_id: providerId, provider_name: provider.full_name,
       category: provider.category, selected_package: { hours }, add_ons: addOns.map((item) => item.label),
       total_amount: amounts.totalAmount, base_amount: labor, addons_amount: addonsTotal,
-      platform_fee: amounts.commissionAmount, protection_fee: amounts.protectionFee,
+      platform_fee: amounts.commissionAmount, customer_platform_fee: amounts.platformFee, protection_fee: amounts.protectionFee,
       pro_payout: amounts.proPayoutAmount, applied_commission_rate: amounts.commissionRate,
       commission_amount: amounts.commissionAmount, pro_payout_amount: amounts.proPayoutAmount,
       payment_mode: 'stripe', payment_status: 'pending', status: 'pending_payment',
