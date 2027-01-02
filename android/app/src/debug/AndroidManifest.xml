@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug builds only: plain HTTP for a local dev server (localhost with
+         adb reverse, 10.0.2.2 on the emulator, or this computer's LAN address). -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

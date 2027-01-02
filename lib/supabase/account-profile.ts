@@ -74,18 +74,11 @@ async function fetchAccountProfile(
       };
     }
     profile = data as AccountProfile;
-  } else if (profile.email !== email || profile.full_name !== fullName) {
-    const { data, error } = await supabase.from('profiles')
-      .update({ email, full_name: fullName }).eq('id', id)
-      .select(profileFields).maybeSingle();
-    if (error || !data) {
-      return {
-        ok: false,
-        error: `Could not sync your account profile: ${error?.message ?? 'The updated profile could not be loaded.'}`,
-      };
-    }
-    profile = data as AccountProfile;
   }
+  // The saved profile owns the display name: sign-in metadata must not overwrite
+  // it. The browser may not write the email column, so the email shown is the
+  // one the account signs in with.
+  profile = { ...profile, email: email || profile.email };
 
   const { data: pros, error: proError } = await supabase.from('pros').select('*')
     .eq('user_id', session.user.id).order('created_at', { ascending: false }).limit(1);

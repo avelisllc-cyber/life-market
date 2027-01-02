@@ -250,7 +250,8 @@ export default function SupabaseAccount({
       setIsSavingProfile(false);
       return;
     }
-    const nextProfile = data as AccountProfile;
+    const saved = data as AccountProfile;
+    const nextProfile = { ...saved, email: session.user.email ?? saved.email };
     setProfile(nextProfile);
     announceProfileChange(session.user.id, nextProfile, proAccount);
     setProfileNotice('Profile saved. Your phone number is private and is not shared with Pros before payment authorization is confirmed.');

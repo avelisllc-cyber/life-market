@@ -8,6 +8,7 @@ import PlatformNotices from "./platform-notices";
 import OnboardingFlow from "./onboarding-flow";
 import { ONBOARDING_SCRIPT } from "./onboarding-skip";
 import MobileBottomNav from "./mobile-bottom-nav";
+import DeviceDataGuard from "./device-data-guard";
 import "./globals.css";
 
 const inter = Inter({
@@ -55,6 +56,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: ONBOARDING_SCRIPT }} />
       </head>
       <body className="flex min-h-full flex-col overflow-x-clip bg-slate-50 text-slate-900 antialiased max-md:pb-24">
+        <DeviceDataGuard />
         <LanguageProvider>
         <OnboardingFlow />
         <PlatformNotices />

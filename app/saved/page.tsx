@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useLanguage } from '../language-provider';
+import { readOwnPortfolio } from '@/lib/device-data';
+import { getSupabaseClient } from '@/lib/supabase/client';
 import { BrandText } from '../brand-wordmark';
 
 type BadgeTier = 'gold' | 'silver' | 'bronze' | 'none';
@@ -62,34 +64,23 @@ function normalizeSavedPros(value: unknown): SavedPro[] {
   });
 }
 
-function readSavedPros(): SavedPro[] {
+function readSavedPros(userId: string | null): SavedPro[] {
   try {
     return withPortfolioPhotos(normalizeSavedPros(
       JSON.parse(window.localStorage.getItem('life-market-saved-pros') ?? '[]')
-    ));
+    ), userId);
   } catch {
     return [];
   }
 }
 
-function withPortfolioPhotos(savedPros: SavedPro[]): SavedPro[] {
-  try {
-    const stored = JSON.parse(
-      window.localStorage.getItem('life-market-pro-portfolios') ?? '{}'
-    ) as Record<string, unknown>;
-    return savedPros.map((pro) => {
-      const portfolio = stored[pro.id];
-      if (pro.photoUrl || !Array.isArray(portfolio)) return pro;
-      const firstItem = portfolio[0];
-      if (!firstItem || typeof firstItem !== 'object') return pro;
-      const imageDataUrl = (firstItem as Record<string, unknown>).imageDataUrl;
-      return typeof imageDataUrl === 'string'
-        ? { ...pro, photoUrl: imageDataUrl }
-        : pro;
-    });
-  } catch {
-    return savedPros;
-  }
+// A portfolio saved on this device is shown only to the account that added it.
+function withPortfolioPhotos(savedPros: SavedPro[], userId: string | null): SavedPro[] {
+  return savedPros.map((pro) => {
+    if (pro.photoUrl) return pro;
+    const imageDataUrl = readOwnPortfolio(window.localStorage, pro.id, userId)?.[0]?.imageDataUrl;
+    return typeof imageDataUrl === 'string' ? { ...pro, photoUrl: imageDataUrl } : pro;
+  });
 }
 
 function readFavoriteIds(): string[] {
@@ -134,16 +125,22 @@ export default function SavedProsPage() {
   const router = useRouter();
 
   useEffect(() => {
+    let userId: string | null = null;
     function syncSavedPros(event?: Event) {
       setSavedPros(event instanceof CustomEvent
-        ? withPortfolioPhotos(normalizeSavedPros(event.detail))
-        : readSavedPros());
+        ? withPortfolioPhotos(normalizeSavedPros(event.detail), userId)
+        : readSavedPros(userId));
     }
 
     syncSavedPros();
+    const auth = getSupabaseClient()?.auth.onAuthStateChange((_event, session) => {
+      userId = session?.user.id ?? null;
+      syncSavedPros();
+    });
     window.addEventListener('life-market:saved-pros-change', syncSavedPros);
     window.addEventListener('storage', syncSavedPros);
     return () => {
+      auth?.data.subscription.unsubscribe();
       window.removeEventListener('life-market:saved-pros-change', syncSavedPros);
       window.removeEventListener('storage', syncSavedPros);
     };

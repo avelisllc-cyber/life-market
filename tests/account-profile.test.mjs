@@ -87,9 +87,8 @@ test('existing unchanged profiles are read without a write', async () => {
   assert.equal(writes, 0);
 });
 
-test('missing profiles are inserted and changed profile fields are updated', async () => {
+test('missing profiles are inserted from the sign-in details', async () => {
   let inserted;
-  let updated;
   const missingClient = createClient({
     profile: null,
     onInsert: (values) => { inserted = values; },
@@ -103,24 +102,25 @@ test('missing profiles are inserted and changed profile fields are updated', asy
     full_name: session.user.user_metadata.full_name,
   });
 
-  const staleProfile = {
+});
+
+test('a saved display name survives the next sign-in and nothing is written back', async () => {
+  const renamed = {
     id: session.user.id,
     email: 'old@example.com',
-    full_name: 'Old Name',
+    full_name: 'New Display Name',
     role: 'customer',
     default_zip: null,
     phone: null,
   };
-  const changedClient = createClient({
-    profile: staleProfile,
+  const client = createClient({
+    profile: renamed,
     onInsert: () => assert.fail('Unexpected profile insert'),
-    onUpdate: (values) => { updated = values; },
+    onUpdate: () => assert.fail('Unexpected profile update'),
   });
-  const changedResult = await loadAccountProfile(changedClient, session);
-  assert.equal(changedResult.ok, true);
-  assert.deepEqual(updated, {
-    email: session.user.email,
-    full_name: session.user.user_metadata.full_name,
-  });
-  assert.equal(changedResult.profile.email, session.user.email);
+
+  const result = await loadAccountProfile(client, session);
+  assert.equal(result.ok, true);
+  assert.equal(result.profile.full_name, 'New Display Name');
+  assert.equal(result.profile.email, session.user.email);
 });

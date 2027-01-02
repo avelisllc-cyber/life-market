@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Release builds never use plain HTTP. The network security config is
+         needed too: `npx cap sync` with a local server URL adds one to main/
+         that allows it, and that overrides usesCleartextTraffic. -->
+    <application
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:usesCleartextTraffic="false" />
+</manifest>

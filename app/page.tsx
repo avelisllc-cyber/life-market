@@ -38,6 +38,7 @@ import {
   isProofNotification,
   removeProofNotificationsFromStorage,
 } from "@/lib/lifemarket/booking-display";
+import { readOwnPortfolio, saveOwnPortfolio } from "@/lib/device-data";
 import {
   isDisplayablePro,
   loadApprovedMarketplacePros,
@@ -1627,33 +1628,6 @@ interface DbProviderRow {
   portfolio?: PortfolioItem[] | null;
 }
 
-function storedPortfolio(
-  providerId: string,
-  fallback: PortfolioItem[] = [],
-): PortfolioItem[] {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const saved = JSON.parse(
-      window.localStorage.getItem("life-market-pro-portfolios") ?? "{}",
-    ) as Record<string, PortfolioItem[]>;
-    const items = Array.isArray(saved[providerId])
-      ? saved[providerId]
-      : fallback;
-    return items.map((item) => {
-      const sample = SAMPLE_PORTFOLIO.find((entry) => entry.id === item.id);
-      return sample &&
-        item.imageDataUrl.startsWith("data:image/svg+xml") &&
-        item.imageDataUrl.includes(
-          encodeURIComponent("LifeCrew Pro Portfolio"),
-        )
-        ? sample
-        : item;
-    });
-  } catch {
-    return fallback;
-  }
-}
-
 function normalizeDbProvider(row: DbProviderRow): Provider {
   const categoryId = normalizeCategory(row.category);
   const hourlyRate = Number(row.hourly_rate) || 0;
@@ -1695,7 +1669,7 @@ function normalizeDbProvider(row: DbProviderRow): Provider {
     background_check_status: row.background_check_status ?? null,
     background_check_checked_at: row.background_check_checked_at ?? null,
     insured: row.insurance_verified ?? false,
-    portfolio: storedPortfolio(row.id, row.portfolio ?? []),
+    portfolio: row.portfolio ?? [],
   };
 }
 
@@ -1959,6 +1933,10 @@ export default function HomePage() {
   >({});
 
   const selectedProId = selectedPro?.id ?? null;
+  const storefrontPortfolio =
+    (accountPro && accountPro.id === selectedProId
+      ? accountPro.portfolio
+      : selectedPro?.portfolio) ?? [];
   const proAvailability = useMemo(
     () =>
       selectedProId
@@ -2411,7 +2389,14 @@ export default function HomePage() {
           zip_code: rawPro.zip_codes?.[0] ?? defaultZip,
         });
         accountProIdsRef.current = [provider.id];
-        setAccountPro(provider);
+        // Portfolio samples saved on this device are only for their owner, so
+        // they go on this copy and never into the marketplace list.
+        setAccountPro({
+          ...provider,
+          portfolio:
+            readOwnPortfolio(window.localStorage, provider.id, userId, provider.id) ??
+            provider.portfolio,
+        });
         if (!isSupabaseConfigured) {
           setProviders((current) => [
             provider,
@@ -2736,13 +2721,9 @@ export default function HomePage() {
     async function loadProviders() {
       try {
         const savedReviews = readCustomerReviews();
-        const samples = SAMPLE_PROVIDERS.map((provider) => ({
-          ...provider,
-          portfolio: storedPortfolio(provider.id, provider.portfolio),
-        }));
         const supabase = getSupabaseClient();
         if (!supabase) {
-          setProviders(withCustomerReviewStats(samples, savedReviews));
+          setProviders(withCustomerReviewStats(SAMPLE_PROVIDERS, savedReviews));
           return;
         }
 
@@ -4452,19 +4433,10 @@ export default function HomePage() {
         caption,
       })),
     ];
+    const userId = accountUserIdRef.current;
+    if (!userId) return;
     try {
-      const saved = JSON.parse(
-        window.localStorage.getItem("life-market-pro-portfolios") ?? "{}",
-      ) as Record<string, PortfolioItem[]>;
-      if (!saved || typeof saved !== "object" || Array.isArray(saved))
-        throw new Error("Existing portfolio data is invalid.");
-      window.localStorage.setItem(
-        "life-market-pro-portfolios",
-        JSON.stringify({
-          ...saved,
-          [provider.id]: nextPortfolio,
-        }),
-      );
+      saveOwnPortfolio(window.localStorage, provider.id, userId, nextPortfolio);
     } catch (error) {
       console.error("Could not save portfolio samples:", error);
       setPortfolioNotice(
@@ -4472,17 +4444,7 @@ export default function HomePage() {
       );
       return;
     }
-    setProviders((current) =>
-      current.map((item) =>
-        item.id === provider.id ? { ...item, portfolio: nextPortfolio } : item,
-      ),
-    );
     setAccountPro((current) =>
-      current?.id === provider.id
-        ? { ...current, portfolio: nextPortfolio }
-        : current,
-    );
-    setSelectedPro((current) =>
       current?.id === provider.id
         ? { ...current, portfolio: nextPortfolio }
         : current,
@@ -7575,9 +7537,9 @@ onClick={async () => {
                 <h3 className="font-bold text-slate-900">
                   {t("Recent Work / Portfolio")}
                 </h3>
-                {(selectedPro.portfolio ?? []).length > 0 ? (
+                {storefrontPortfolio.length > 0 ? (
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    {(selectedPro.portfolio ?? []).map((item, index) => (
+                    {storefrontPortfolio.map((item, index) => (
                       <article
                         key={`${item.id || "portfolio"}-${index}`}
                         className="overflow-hidden rounded-2xl border border-slate-200"
