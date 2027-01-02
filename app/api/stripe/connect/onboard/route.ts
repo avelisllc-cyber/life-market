@@ -5,7 +5,8 @@ import Stripe from 'stripe';
 import { getServiceClient } from '@/lib/supabase/service';
 import { configuredStripeKey } from '@/lib/stripe-config';
 
-export async function POST(request: NextRequest) {
+// The signed-in Pro's own row, or the error response to send back.
+async function loadOwnPro(request: NextRequest) {
   const key = configuredStripeKey();
   const service = getServiceClient();
   if (!key || !service) {
@@ -46,8 +47,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
   }
 
-  const admin = service;
-  const { data: pro, error: proError } = await admin
+  const { data: pro, error: proError } = await service
     .from('pros')
     .select('id, user_id, stripe_account_id, charges_enabled, payouts_enabled, details_submitted, connect_status')
     .eq('user_id', userId)
@@ -63,9 +63,63 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  return { key, service, pro };
+}
+
+// Same rule as the account.updated webhook.
+function connectState(account: Stripe.Account) {
+  return {
+    charges_enabled: Boolean(account.charges_enabled),
+    payouts_enabled: Boolean(account.payouts_enabled),
+    details_submitted: Boolean(account.details_submitted),
+    connect_status:
+      account.payouts_enabled && account.charges_enabled ? 'connected' : 'pending',
+  };
+}
+
+// Reads the Pro's account from Stripe and stores its status. Creates nothing.
+export async function GET(request: NextRequest) {
+  const owner = await loadOwnPro(request);
+  if (owner instanceof NextResponse) return owner;
+  const { key, service, pro } = owner;
+
+  const accountId = pro.stripe_account_id as string | null;
+  if (!accountId) {
+    return NextResponse.json({ ok: true, status: 'not_connected', needsInfo: true });
+  }
+
+  try {
+    const account = await new Stripe(key).accounts.retrieve(accountId);
+    const state = connectState(account);
+    const { error } = await service.from('pros').update(state).eq('id', pro.id);
+    if (error) {
+      console.error('[stripe/onboard] could not store status:', error.message);
+      return NextResponse.json({ error: 'Could not store Stripe status.' }, { status: 503 });
+    }
+    return NextResponse.json({
+      ok: true,
+      status: state.connect_status,
+      needsInfo:
+        !account.details_submitted || Boolean(account.requirements?.currently_due?.length),
+    });
+  } catch (error) {
+    console.error('[stripe/onboard] status check failed:', error);
+    return NextResponse.json({ error: 'Could not check Stripe status.' }, { status: 502 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const owner = await loadOwnPro(request);
+  if (owner instanceof NextResponse) return owner;
+  const { key, service: admin, pro } = owner;
+
   const stripe = new Stripe(key);
-  const baseUrl =
-    process.env.NEXT_PUBLIC_SITE_URL ?? process.env.APP_URL ?? request.nextUrl.origin;
+  const baseUrl = (
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    process.env.APP_URL?.trim() ||
+    request.nextUrl.origin
+  ).replace(/\/$/, '');
 
   try {
     let accountId = pro.stripe_account_id as string | null;
@@ -95,19 +149,7 @@ export async function POST(request: NextRequest) {
     } else if (!(pro.charges_enabled || pro.payouts_enabled || pro.details_submitted)) {
       try {
         const account = await stripe.accounts.retrieve(accountId);
-        await admin
-          .from('pros')
-          .update({
-            stripe_account_id: accountId,
-            charges_enabled: Boolean(account.charges_enabled),
-            payouts_enabled: Boolean(account.payouts_enabled),
-            details_submitted: Boolean(account.details_submitted),
-            connect_status:
-              account.payouts_enabled && account.charges_enabled
-                ? 'connected'
-                : 'pending',
-          })
-          .eq('id', pro.id);
+        await admin.from('pros').update(connectState(account)).eq('id', pro.id);
       } catch (error) {
         // Non-fatal: continue with the stored account id.
         console.error('[stripe/onboard] could not refresh account:', error);
@@ -131,8 +173,8 @@ export async function POST(request: NextRequest) {
     const accountLink = await stripe.accountLinks.create({
       account: accountId,
       type: 'account_onboarding',
-      refresh_url: `${baseUrl}/pro-dashboard?stripeconnect=refresh`,
-      return_url: `${baseUrl}/pro-dashboard?stripeconnect=return`,
+      refresh_url: `${baseUrl}/?stripeconnect=refresh`,
+      return_url: `${baseUrl}/?stripeconnect=return`,
     });
 
     return NextResponse.json({ ok: true, url: accountLink.url, accountId });

@@ -1804,6 +1804,9 @@ export default function HomePage() {
   status: 'not_connected' | 'pending' | 'connected';
 }>({ connected: false, status: 'not_connected' });
   const [stripeOnboardingLoading, setStripeOnboardingLoading] = useState(false);
+  // Set when Stripe sends the Pro back from account onboarding.
+  const [stripeReturn, setStripeReturn] = useState<"return" | "refresh" | null>(null);
+  const proNoticeRef = useRef<HTMLDivElement>(null);
   const [expandedJobCodes, setExpandedJobCodes] = useState<Set<string>>(
     () => new Set<string>(),
   );
@@ -2598,6 +2601,14 @@ export default function HomePage() {
       }, 0);
       return () => window.clearTimeout(timer);
     }
+    const stripeResult = params.get("stripeconnect");
+    if (stripeResult === "return" || stripeResult === "refresh") {
+      const timer = window.setTimeout(() => {
+        setIsProMode(true);
+        setStripeReturn(stripeResult);
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
     const sectionId = window.location.hash.slice(1);
     if (!["categories", "pros", "how-it-works"].includes(sectionId)) return;
     const timer = window.setTimeout(() => {
@@ -2904,6 +2915,62 @@ export default function HomePage() {
       active = false;
     };
   }, [accountPro]);
+
+  // After Stripe onboarding, ask for the real status and tell the Pro.
+  // Returning from Stripe does not mean that onboarding was completed.
+  useEffect(() => {
+    if (!stripeReturn || !accountAuthReady) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (!accountUserId) {
+        setStatusMsg("Sign in with your Pro account to see your Stripe status.");
+        return;
+      }
+      if (!accountPro?.id) return;
+      void (async () => {
+        try {
+          const token = (await getSupabaseClient()?.auth.getSession())?.data.session?.access_token;
+          if (!token) throw new Error("Missing session");
+          const response = await fetch("/api/stripe/connect/onboard", {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!response.ok) throw new Error(`Status check failed: ${response.status}`);
+          const data = await response.json();
+          if (!active) return;
+          setProviderConnect({
+            connected: data.status === "connected",
+            status: data.status,
+          });
+          setStatusMsg(
+            data.status === "connected"
+              ? "Your Stripe account is connected and verified."
+              : stripeReturn === "refresh"
+                ? "Your Stripe link expired. Press “Add a Stripe Account” to continue."
+                : data.needsInfo
+                  ? "Stripe setup is not finished. Press “Add a Stripe Account” to continue."
+                  : "Stripe is still verifying your account. Check back later.",
+          );
+          const url = new URL(window.location.href);
+          url.searchParams.delete("stripeconnect");
+          window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+          setStripeReturn(null);
+        } catch (error) {
+          console.warn("Could not check the Stripe status:", error);
+          if (active)
+            setStatusMsg("We could not check your Stripe status. Reload the page to try again.");
+        }
+      })();
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [stripeReturn, accountAuthReady, accountUserId, accountPro?.id]);
+
+  // The Pro screen is long, so bring a new message into view.
+  useEffect(() => {
+    if (isProMode && statusMsg) proNoticeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [isProMode, statusMsg]);
 
   // Ensure the pro's assigned jobs are present in `bookings` even if the general
   // load didn't include them (e.g. provider_id stored under the pro id but the
@@ -5157,6 +5224,15 @@ export default function HomePage() {
     >
       {isProMode ? (
         <main className="mx-auto w-full min-w-0 max-w-7xl space-y-6 px-4 py-8 [overflow-wrap:anywhere] sm:px-6">
+          {statusMsg && (
+            <div
+              ref={proNoticeRef}
+              role="status"
+              className="scroll-mt-32 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900"
+            >
+              {displayNotice(statusMsg)}
+            </div>
+          )}
           <ProLeadsPanel providerId={accountPro?.id ?? null} />
           <section className="flex flex-wrap items-end justify-between gap-4 rounded-3xl border border-violet-100 bg-white p-6 shadow-sm">
             <div className="min-w-0 break-words">
