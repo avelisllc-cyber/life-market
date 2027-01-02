@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { getServiceClient } from '@/lib/supabase/service';
+import { forPro, PRO_BOOKING_COLUMNS } from '@/lib/lifemarket/pro-bookings';
 
 export async function GET(request: NextRequest) {
   const service = getServiceClient();
@@ -52,11 +53,13 @@ export async function GET(request: NextRequest) {
 
   const { data: bookings, error } = await service
     .from('bookings')
-    .select('*')
+    .select(PRO_BOOKING_COLUMNS)
     .in('provider_id', proIds)
     .order('created_at', { ascending: false });
   if (error) {
     return NextResponse.json({ error: 'Could not load provider bookings.' }, { status: 503 });
   }
-  return NextResponse.json({ bookings: bookings ?? [], proIds });
+  const viewer = userId;
+  const rows = (bookings ?? []) as unknown as Record<string, unknown>[];
+  return NextResponse.json({ bookings: rows.map((row) => forPro(row, viewer)), proIds });
 }

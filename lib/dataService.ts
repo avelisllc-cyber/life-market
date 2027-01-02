@@ -11,6 +11,7 @@ import type {
   ServiceProof,
 } from '@/lib/lifeMarket';
 import { maskContactDetails } from '@/lib/lifeMarket';
+import { forPro, PRO_BOOKING_COLUMNS } from '@/lib/lifemarket/pro-bookings';
 import { isOwnPendingPaymentBooking, isResolvedBookingConflict, isProofNotification, SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
 import {
   ALL_WEEKDAYS,
@@ -345,13 +346,14 @@ async function loadAuthenticatedBookings(
   if (proIds.length > 0) {
     const { data, error } = await context.supabase
       .from('bookings')
-      .select('*')
+      .select(PRO_BOOKING_COLUMNS)
       .in('provider_id', proIds)
       .order('created_at', { ascending: false });
     if (error) {
       return { ok: false, data: readLocalBookings(), error: error.message, mode: 'local' };
     }
-    proBookings = data ?? [];
+    proBookings = ((data ?? []) as unknown as Record<string, unknown>[])
+      .map((row) => forPro(row, context.userId)) as typeof proBookings;
     if (typeof console !== "undefined") {
       console.debug("[load-auth-bookings]", {
         userId: context.userId,
@@ -363,8 +365,9 @@ async function loadAuthenticatedBookings(
   }
 
   const rowsById = new Map<string, NonNullable<typeof customerBookings>[number]>();
+  // A Pro who booked themselves keeps the full customer row, which comes first.
   for (const row of [...(customerBookings ?? []), ...proBookings]) {
-    rowsById.set(String(row.id), row);
+    if (!rowsById.has(String(row.id))) rowsById.set(String(row.id), row);
   }
   const bookings = [...rowsById.values()].map((row, index) =>
     toLocalRow(row as unknown as Record<string, unknown>, index)
@@ -810,6 +813,15 @@ export async function saveBooking(
     return row;
   };
 
+  // A Pro saving a customer's booking reads only the Pro view of it.
+  const savingAsPro = Boolean(booking.customerId && booking.customerId !== userId);
+  async function findBookingByCode() {
+    const columns: string = savingAsPro ? PRO_BOOKING_COLUMNS : '*';
+    const { data, error } = await supabase.from('bookings').select(columns).eq('code', booking.code).maybeSingle();
+    const row = data as unknown as Record<string, unknown> | null;
+    return { data: row && savingAsPro ? forPro(row, userId) : row, error };
+  }
+
   /**
    * Resolve a slot conflict by reconciling with the remote row when one exists
    * for this code, otherwise report a genuine conflict. When the caller has an
@@ -819,10 +831,7 @@ export async function saveBooking(
   async function resolveConflict(acceptPending = false, dbError?: DbError): Promise<DataServiceResult<BookingData>> {
     setConflictSuppressed(true);
     // Single authoritative lookup shared by the slot-unique and generic checks.
-    const { data, error } = await supabase.from('bookings')
-      .select('*')
-      .eq('code', booking.code)
-      .maybeSingle();
+    const { data, error } = await findBookingByCode();
     if (isSlotUniqueViolation(dbError) && !error) {
       const remoteRow = usableRemoteRow(data as Record<string, unknown> | null, booking.code, userId);
       if (remoteRow) {
@@ -872,10 +881,10 @@ export async function saveBooking(
   const mutableFields = {
     ...(booking.customerName !== undefined ? { customer_name: booking.customerName.trim() || null } : {}),
     ...(booking.customerEmail !== undefined ? { customer_email: booking.customerEmail.trim() || null } : {}),
-    customer_address: booking.customerAddress ?? null,
-    customer_city: booking.customerCity ?? null,
-    customer_zip: booking.customerZip ?? null,
-    saved_address_id: booking.savedAddressId ?? null,
+    ...(booking.customerAddress !== undefined ? { customer_address: booking.customerAddress } : {}),
+    ...(booking.customerCity !== undefined ? { customer_city: booking.customerCity } : {}),
+    ...(booking.customerZip !== undefined ? { customer_zip: booking.customerZip } : {}),
+    ...(booking.savedAddressId !== undefined ? { saved_address_id: booking.savedAddressId } : {}),
     customer_rating: booking.customerRating ?? null,
     customer_review: booking.customerReview ?? null,
     service_date: serviceDate,
@@ -943,11 +952,7 @@ export async function saveBooking(
   }
 
   async function saveRemoteBooking(): Promise<DataServiceResult<BookingData>> {
-    const { data: existing, error: lookupError } = await supabase
-      .from('bookings')
-      .select('*')
-      .eq('code', booking.code)
-      .maybeSingle();
+    const { data: existing, error: lookupError } = await findBookingByCode();
     if (lookupError) {
       saveLocally();
       return { ok: false, error: lookupError.message, mode: 'local' };
@@ -969,7 +974,7 @@ export async function saveBooking(
       // Foreign rows are still attempted: RLS/slot checks decide. A rejected
       // attempt is routed through resolveConflict (which removes the booking
       // for another account); an accepted one is removed below.
-      const result = await updateExistingBooking(existing.status);
+      const result = await updateExistingBooking(String(existing.status));
       if (!result.ok) {
         if (result.conflict) return resolveConflict(false, { code: result.code, message: result.error });
         if (isBookingNotAvailableError(result.error)) {

@@ -18,6 +18,19 @@ function t(key: TranslationKey, values: Record<string, string | number>): string
   return translate('en', key, values);
 }
 
+// Names and addresses are typed by users: one line each, and no web links.
+function userText(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const text = value.replace(/(?:https?:\/\/|www\.)\S*/gi, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  return text || fallback;
+}
+
+// The whole body is escaped, so nothing a user typed can become markup.
+function emailHtml(body: string): string {
+  const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return body.replace(/[&<>"']/g, (character) => entities[character]).replace(/\n/g, '<br>');
+}
+
 function money(amount: unknown): string {
   const n = Number(amount);
   return Number.isFinite(n) ? n.toFixed(2) : '0.00';
@@ -34,7 +47,7 @@ export async function sendPaymentConfirmationEmails(
 
   const { data: booking, error } = await service
     .from('bookings')
-    .select('id, code, customer_email, customer_name, provider_id, provider_name, category, total_amount, service_date, payment_receipt_sent_at')
+    .select('id, code, customer_email, customer_name, customer_address, customer_city, customer_zip, provider_id, provider_name, category, total_amount, service_date, payment_receipt_sent_at')
     .eq('id', bookingId)
     .maybeSingle();
 
@@ -54,9 +67,9 @@ export async function sendPaymentConfirmationEmails(
     typeof booking.customer_email === 'string' && booking.customer_email.trim()
       ? booking.customer_email.trim()
       : null;
-  const customerName = typeof booking.customer_name === 'string' ? booking.customer_name : 'Customer';
-  const providerName = typeof booking.provider_name === 'string' ? booking.provider_name : 'Professional';
-  const category = typeof booking.category === 'string' ? booking.category : '';
+  const customerName = userText(booking.customer_name, 'Customer');
+  const providerName = userText(booking.provider_name, 'Professional');
+  const category = userText(booking.category, '');
   const serviceDate = typeof booking.service_date === 'string' ? booking.service_date : '';
   const total = money(booking.total_amount);
   const code = String(booking.code ?? booking.id);
@@ -69,9 +82,9 @@ export async function sendPaymentConfirmationEmails(
       service: category,
       serviceDate,
       totalAmount: total,
-      customerAddress: '',
-      customerCity: '',
-      customerZip: '',
+      customerAddress: userText(booking.customer_address, '—'),
+      customerCity: userText(booking.customer_city, '—'),
+      customerZip: userText(booking.customer_zip, '—'),
     },
   );
 
@@ -79,7 +92,7 @@ export async function sendPaymentConfirmationEmails(
     ? await sendEmail({
         to: customerEmail,
         subject: t('Payment Confirmation', {}),
-        html: customerBody.replace(/\n/g, '<br>'),
+        html: emailHtml(customerBody),
         text: customerBody,
       })
     : { ok: false, error: 'no_customer_email' };
@@ -119,14 +132,13 @@ export async function sendPaymentConfirmationEmails(
   }
 
   const proBody = t(
-    'Hello {providerName},\n\nThe customer has paid for LifeCrew booking {bookingCode}.\n\nService: {service}\nService date: {serviceDate}\nCustomer: {customerName} ({customerEmail})\nTotal: {totalAmount}\n\nThe booking is confirmed. Coordinate timing and service details through LifeCrew messages. Keep all communication and payment inside LifeCrew to protect your coverage.\n\nPayouts are handled separately under your booking terms and are not automatic transfers.\n\n— LifeCrew, operated by Avelis LLC',
+    'Hello {providerName},\n\nThe customer has paid for LifeCrew booking {bookingCode}.\n\nService: {service}\nService date: {serviceDate}\nCustomer: {customerName}\nTotal: {totalAmount}\n\nThe booking is confirmed. Coordinate timing and service details through LifeCrew messages. Keep all communication and payment inside LifeCrew to protect your coverage.\n\nPayouts are handled separately under your booking terms and are not automatic transfers.\n\n— LifeCrew, operated by Avelis LLC',
     {
       providerName,
       bookingCode: code,
       service: category,
       serviceDate,
       customerName,
-      customerEmail: customerEmail ?? '',
       totalAmount: total,
     },
   );
@@ -135,7 +147,7 @@ export async function sendPaymentConfirmationEmails(
     ? await sendEmail({
         to: proEmail,
         subject: t('Payment received — LifeCrew booking {bookingCode}', { bookingCode: code }),
-        html: proBody.replace(/\n/g, '<br>'),
+        html: emailHtml(proBody),
         text: proBody,
       })
     : { ok: false, error: 'no_pro_email' };

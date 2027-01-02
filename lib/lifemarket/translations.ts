@@ -593,8 +593,8 @@ export const translations = [
   ["{count} hour", "{count} hora", "{count} 小时"],
   ["{count} hours", "{count} horas", "{count} 小时"],
   ["✓ Background Checked", "✓ Antecedentes Verificados", "✓ 已进行背景调查"],
-  ["✓ Insured", "✓ Asegurado", "✓ 已投保"],
-  ["CA CSLB Licensed", "Con Licencia CSLB De California", "持有加州 CSLB 执照"],
+  ["✓ Insurance proof reviewed", "✓ Comprobante de seguro revisado", "✓ 保险证明已审阅"],
+  ["CSLB license checked", "Licencia CSLB revisada", "CSLB 执照已查验"],
   [
     "Pro Loyalty Tiers & Perks",
     "Niveles Y Beneficios De Fidelidad",
@@ -1381,9 +1381,9 @@ export const translations = [
     "受监管行业 — CSLB 执照尚未核验，请在预约前核实执照。",
   ],
   [
-    "Under the $1,000 CSLB threshold — covered by LifeCrew’s protection fee, background-checked & insured pros.",
-    "Por debajo del umbral CSLB de $1,000: cubierto por el cargo de protección de LifeCrew y profesionales asegurados con antecedentes verificados.",
-    "低于 CSLB 的 1,000 美元门槛 — 由 LifeCrew 保障费以及经过背景调查并投保的专家提供保障。",
+    "Under the $1,000 CSLB threshold. Check the Pro's insurance and background check details before booking.",
+    "Por debajo del umbral CSLB de $1,000. Revisa los datos de seguro y antecedentes del profesional antes de reservar.",
+    "低于 CSLB 的 1,000 美元门槛。预约前请查看专家的保险和背景调查信息。",
   ],
   [
     "Use the post-service checklist to document completion. Stripe Checkout processes payments; refunds follow the posted cancellation policy.",
@@ -2340,9 +2340,9 @@ export const translations = [
     "已收到付款 — LifeCrew 预约 {bookingCode}",
   ],
   [
-    "Hello {providerName},\n\nThe customer has paid for LifeCrew booking {bookingCode}.\n\nService: {service}\nService date: {serviceDate}\nCustomer: {customerName} ({customerEmail})\nTotal: {totalAmount}\n\nThe booking is confirmed. Coordinate timing and service details through LifeCrew messages. Keep all communication and payment inside LifeCrew to protect your coverage.\n\nPayouts are handled separately under your booking terms and are not automatic transfers.\n\n— LifeCrew, operated by Avelis LLC",
-    "Hola {providerName},\n\nEl cliente ha pagado la reserva de LifeCrew {bookingCode}.\n\nServicio: {service}\nFecha del servicio: {serviceDate}\nCliente: {customerName} ({customerEmail})\nTotal: {totalAmount}\n\nLa reserva está confirmada. Coordinar el horario y los detalles del servicio a través de los mensajes de LifeCrew. Mantén toda comunicación y el pago dentro de LifeCrew para proteger tu cobertura.\n\nLos pagos se gestionan por separado según los términos de la reserva y no son transferencias automáticas.\n\n— LifeCrew, operado por Avelis LLC",
-    "您好 {providerName},\n\n客户已支付 LifeCrew 预约 {bookingCode} 的款项。\n\n服务：{service}\n服务日期：{serviceDate}\n客户：{customerName} ({customerEmail})\n总额：{totalAmount}\n\n预约已确认。请通过 LifeCrew 消息协调时间和服务细节。所有沟通和付款请在 LifeCrew 内进行，以保障您的权益。\n\n专家款项按预约条款单独处理，不会自动转账。\n\n— LifeCrew，由 Avelis LLC 运营",
+    "Hello {providerName},\n\nThe customer has paid for LifeCrew booking {bookingCode}.\n\nService: {service}\nService date: {serviceDate}\nCustomer: {customerName}\nTotal: {totalAmount}\n\nThe booking is confirmed. Coordinate timing and service details through LifeCrew messages. Keep all communication and payment inside LifeCrew to protect your coverage.\n\nPayouts are handled separately under your booking terms and are not automatic transfers.\n\n— LifeCrew, operated by Avelis LLC",
+    "Hola {providerName},\n\nEl cliente ha pagado la reserva de LifeCrew {bookingCode}.\n\nServicio: {service}\nFecha del servicio: {serviceDate}\nCliente: {customerName}\nTotal: {totalAmount}\n\nLa reserva está confirmada. Coordinar el horario y los detalles del servicio a través de los mensajes de LifeCrew. Mantén toda comunicación y el pago dentro de LifeCrew para proteger tu cobertura.\n\nLos pagos se gestionan por separado según los términos de la reserva y no son transferencias automáticas.\n\n— LifeCrew, operado por Avelis LLC",
+    "您好 {providerName},\n\n客户已支付 LifeCrew 预约 {bookingCode} 的款项。\n\n服务：{service}\n服务日期：{serviceDate}\n客户：{customerName}\n总额：{totalAmount}\n\n预约已确认。请通过 LifeCrew 消息协调时间和服务细节。所有沟通和付款请在 LifeCrew 内进行，以保障您的权益。\n\n专家款项按预约条款单独处理，不会自动转账。\n\n— LifeCrew，由 Avelis LLC 运营",
   ],
   ["Skip", "Omitir", "跳过"],
   ["Get started", "Comenzar", "开始使用"],

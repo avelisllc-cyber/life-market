@@ -21,6 +21,7 @@ import DiscoveryForm from "./discovery-form";
 import ProLeadsPanel from "./pro-leads-panel";
 import { getLeadCopy } from "@/lib/lifemarket/lead-copy";
 import { LEGAL_VERSION } from "@/lib/lifemarket/legal";
+import { forPro, PRO_BOOKING_COLUMNS } from "@/lib/lifemarket/pro-bookings";
 import { useLanguage } from "./language-provider";
 import { BrandText } from "./brand-wordmark";
 import { translateKnown } from "@/lib/lifemarket/translations";
@@ -3016,11 +3017,12 @@ export default function HomePage() {
         if (!supabase) return;
         const { data: providerBookings, error: providerError } = await supabase
           .from('bookings')
-          .select('*')
+          .select(PRO_BOOKING_COLUMNS)
           .eq('provider_id', accountPro.id)
           .order('created_at', { ascending: false });
         if (providerError) throw providerError;
-        const providerRows = (providerBookings ?? []) as unknown as Record<string, unknown>[];
+        const providerRows = ((providerBookings ?? []) as unknown as Record<string, unknown>[])
+          .map((row) => forPro(row, accountUserIdRef.current ?? ""));
         if (typeof console !== "undefined") {
           console.debug("[pro-provider-fallback]", {
             accountProId: accountPro.id,
@@ -4609,7 +4611,7 @@ export default function HomePage() {
       error?: string;
     };
     if (!response.ok || !data.bookingId || !data.holdExpiresAt) {
-      if (response.status === 409) {
+      if (response.status === 409 || response.status === 429) {
         pendingCheckoutRef.current = null;
         setAvailabilityTick((tick) => tick + 1);
       }
@@ -6901,13 +6903,13 @@ onClick={async () => {
                                       strokeLinejoin="round"
                                     />
                                   </svg>
-                                  {t("CA CSLB Licensed")}
+                                  {t("CSLB license checked")}
                                   {` · ${pro.cslb_license_number}`}
                                 </span>
                               )}
                             {pro.insured && (
                               <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                                {t("✓ Insured")}
+                                {t("✓ Insurance proof reviewed")}
                               </span>
                             )}
                           </div>
@@ -7433,12 +7435,12 @@ onClick={async () => {
                 </span>
                 {selectedPro.insured && (
                   <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                    {t("✓ Insured")}
+                    {t("✓ Insurance proof reviewed")}
                   </span>
                 )}
-                {selectedPro.cslb_license_number && (
+                {selectedPro.cslb_license_number && selectedPro.cslb_verified !== false && (
                   <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
-                    🛡️ {selectedPro.cslb_license_number}
+                    🛡️ {t("CSLB license checked")} · {selectedPro.cslb_license_number}
                   </span>
                 )}
               </div>
@@ -8699,13 +8701,13 @@ onClick={async () => {
                     {selectedPro.cslb_license_number &&
                       selectedPro.cslb_verified !== false && (
                         <span className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                          🛡️ {t("CA CSLB Licensed")}
+                          🛡️ {t("CSLB license checked")}
                           {` · ${selectedPro.cslb_license_number}`}
                         </span>
                       )}
                     {selectedPro.insured && (
                       <span className="rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        {t("✓ Insured")}
+                        {t("✓ Insurance proof reviewed")}
                       </span>
                     )}
                   </div>
@@ -9176,7 +9178,7 @@ onClick={async () => {
                   <p className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                     ✓{" "}
                     <BrandText text={t(
-                      "Under the $1,000 CSLB threshold — covered by LifeCrew’s protection fee, background-checked & insured pros.",
+                      "Under the $1,000 CSLB threshold. Check the Pro's insurance and background check details before booking.",
                     )} />
                   </p>
                 )}

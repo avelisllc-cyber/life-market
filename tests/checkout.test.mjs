@@ -19,6 +19,7 @@ const mocks = {
 };
 const files = {
   '@/lib/payout': '../lib/payout.ts',
+  '@/lib/booking-limits': '../lib/booking-limits.ts',
   '@/lib/lifemarket/availability': '../lib/lifemarket/availability.ts',
   '@/lib/lifemarket/add-ons': '../lib/lifemarket/add-ons.ts',
   '@/lib/lifemarket/legal': '../lib/lifemarket/legal.ts',
@@ -298,7 +299,8 @@ test('booking reserves the slot without creating a Stripe session and returns 40
         assert.equal(table, 'bookings');
         let operation = 'read';
         return {
-          select() { return this; }, eq() { return this; }, in() { return this; },
+          select() { return this; }, eq() { return this; }, in() { return this; }, gte() { return this; },
+          then(resolve) { resolve({ data: [], error: null }); },
           insert(value) { operation = 'insert'; inserted = value; calls.push('insert'); return this; },
           update() { operation = 'update'; calls.push('link'); return this; },
           async maybeSingle() {

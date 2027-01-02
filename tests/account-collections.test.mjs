@@ -11,8 +11,8 @@ const mocks = {
 };
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === '@/lib/lifemarket/booking-display') {
-      return { url: new URL('../lib/lifemarket/booking-display.ts', import.meta.url).href, shortCircuit: true };
+    if (specifier === '@/lib/lifemarket/booking-display' || specifier === '@/lib/lifemarket/pro-bookings') {
+      return { url: new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, shortCircuit: true };
     }
     if (specifier in mocks) {
       return { url: `data:text/javascript,${encodeURIComponent(mocks[specifier])}`, shortCircuit: true };

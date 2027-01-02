@@ -84,7 +84,7 @@ test('storefront headings and badges use localized title case without changing a
   assert.equal(translate('en', 'Help'), 'Help');
   assert.equal(translate('es', 'Help'), 'Ayuda');
   assert.equal(translate('zh', 'Help'), '帮助');
-  assert.equal(translate('es', 'CA CSLB Licensed'), 'Con Licencia CSLB De California');
+  assert.equal(translate('es', 'CSLB license checked'), 'Licencia CSLB revisada');
   assert.equal(translate('en', 'Compare Verified Pros By ZIP'), 'Compare Verified Pros By ZIP');
   assert.equal(translate('zh', 'Better Home Care'), '更好的家庭服务');
   assert.equal(translate('zh', 'In {place}', { place: 'Hollywood' }), 'Hollywood');

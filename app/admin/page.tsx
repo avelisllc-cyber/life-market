@@ -396,7 +396,7 @@ function FoundingProTab() {
 
     const patch: Record<string, unknown> = approved
       // badge_tier only allows none/bronze/silver/gold; Founding Pro status lives in is_founding_pro.
-      ? { ...identityReview, status: 'approved', is_founding_pro: true, founding_pro_approved_at: approvedAt, founding_pro_promo_ends_at: promoEnds, badge_tier: pro.badgeTier, cslb_verified: pro.cslbLicenseNumber ? true : pro.cslbVerified, rejection_reason: null, ...(publishedAvatar ? { avatar_url: publishedAvatar.url } : {}) }
+      ? { ...identityReview, status: 'approved', is_founding_pro: true, founding_pro_approved_at: approvedAt, founding_pro_promo_ends_at: promoEnds, badge_tier: pro.badgeTier, rejection_reason: null, ...(publishedAvatar ? { avatar_url: publishedAvatar.url } : {}) }
       : { ...identityReview, status: 'rejected', rejection_reason: reason || null };
     const { data: updated, error } = await supabase.from('pros').update(patch).eq('id', pro.id).select('id').maybeSingle();
     if (error || !updated) {
@@ -423,7 +423,7 @@ function FoundingProTab() {
       : approved ? `${pro.fullName} approved as Founding Pro. The recorded promotion end date is ${dateLabel(promoEnds)}; checkout does not yet apply a promotional rate.` : `${pro.fullName} rejected.`);
   }
 
-  async function updatePro(pro: FoundingPro, patch: { status: 'suspended' } | { badge_tier: string } | { insurance_verified: boolean }) {
+  async function updatePro(pro: FoundingPro, patch: { status: 'suspended' } | { badge_tier: string } | { insurance_verified: boolean } | { cslb_verified: boolean }) {
     if (!supabase) { setNotice('Supabase is not configured.'); return; }
     setBusyId(pro.id); setNotice('');
     const { data, error } = await supabase.from('pros').update(patch).eq('id', pro.id).select('id').maybeSingle();
@@ -432,7 +432,7 @@ function FoundingProTab() {
       setBusyId(null);
       return;
     }
-    await logAudit('pro_updated', 'pro', pro.id, { status: pro.status, badge_tier: pro.badgeTier, insurance_verified: pro.insuranceVerified }, patch);
+    await logAudit('pro_updated', 'pro', pro.id, { status: pro.status, badge_tier: pro.badgeTier, insurance_verified: pro.insuranceVerified, cslb_verified: pro.cslbVerified }, patch);
     setBusyId(null);
     await load();
     setNotice(`${pro.fullName} updated.`);
@@ -522,6 +522,21 @@ function FoundingProTab() {
                     <span className="block text-xs font-normal text-slate-500">Tick only after you have checked the Pro&apos;s proof of insurance.</span>
                   </span>
                 </label>
+                {pro.cslbLicenseNumber && (
+                  <label className="mt-3 flex items-start gap-2 text-sm font-semibold text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={pro.cslbVerified}
+                      disabled={busyId === pro.id}
+                      onChange={(event) => void updatePro(pro, { cslb_verified: event.target.checked })}
+                      className="mt-0.5 h-4 w-4"
+                    />
+                    <span>
+                      License verified
+                      <span className="block text-xs font-normal text-slate-500">Tick only after you have checked license {pro.cslbLicenseNumber} with the CSLB.</span>
+                    </span>
+                  </label>
+                )}
                 <BackgroundCheckForm
                   key={`${pro.id}-${pro.backgroundCheckStatus}-${pro.backgroundCheckCheckedAt}-${pro.backgroundCheckProvider}`}
                   pro={pro} busy={busyId === pro.id} onSave={saveBackgroundCheck}

@@ -12,6 +12,7 @@ import { developmentHoldCleanupEnabled, scheduleDevelopmentHoldCleanup } from '@
 import { cleanupBookingHolds } from '@/lib/booking-holds';
 import { checkoutReadiness } from '@/lib/checkout-readiness';
 import { losAngelesToday } from '@/lib/lifemarket/availability';
+import { countUnpaidHolds, HOLD_LIMIT_MESSAGE, HOLD_RENEW_WINDOW_MS, MAX_ACTIVE_HOLDS, MAX_UNPAID_PER_DAY } from '@/lib/booking-limits';
 
 function holdExpiredReleasable(
   booking: {
@@ -158,7 +159,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Choose a booking date after today (Los Angeles time).' }, { status: 400 });
   }
   const { data: existingBooking, error: bookingError } = await service.from('bookings')
-    .select('id, code, customer_id, provider_id, status, payment_status, payment_mode, selected_package, add_ons, total_amount, applied_commission_rate, preferred_date, preferred_time_slot, alternate_date, alternate_time_slot, customer_name, customer_email, customer_address, customer_city, customer_zip, saved_address_id, stripe_checkout_session_id, hold_expires_at')
+    .select('id, code, created_at, customer_id, provider_id, status, payment_status, payment_mode, selected_package, add_ons, total_amount, applied_commission_rate, preferred_date, preferred_time_slot, alternate_date, alternate_time_slot, customer_name, customer_email, customer_address, customer_city, customer_zip, saved_address_id, stripe_checkout_session_id, hold_expires_at')
     .eq('code', code).eq('customer_id', auth.user.id).maybeSingle();
   if (bookingError) {
     console.error('Could not look up checkout booking:', bookingError);
@@ -175,6 +176,7 @@ export async function POST(request: NextRequest) {
     Number.isNaN(Date.parse(existing.hold_expires_at)) ||
     Date.parse(existing.hold_expires_at) <= Date.now();
   const releasable = holdExpired && !!existing &&
+    Date.now() - Date.parse(existing.created_at) < HOLD_RENEW_WINDOW_MS &&
     holdExpiredReleasable(existing, providerId, date, slot, alternateDate, alternateSlot, input, amounts);
   const matchesPendingHold = !!existing && !holdExpired &&
     existing.provider_id === providerId &&
@@ -222,6 +224,9 @@ export async function POST(request: NextRequest) {
       // customer, price) still matches: this is the customer's own abandoned
       // hold. Re-extend its hold so they can resume checkout on the same
       // booking instead of getting a spurious 409 or orphaning the slot.
+      const before = await countUnpaidHolds(service, auth.user.id);
+      if (!before) return NextResponse.json({ error: 'Could not check your unpaid bookings. Please retry.' }, { status: 503 });
+      if (before.active >= MAX_ACTIVE_HOLDS) return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
       const newHold = new Date(Date.now() + 15 * 60 * 1000).toISOString();
       const { data: refreshed, error: refreshError } = await service.from('bookings')
         .update({ hold_expires_at: newHold })
@@ -236,10 +241,24 @@ export async function POST(request: NextRequest) {
         console.error('Could not re-extend expired booking hold:', refreshError?.message);
         return NextResponse.json({ error: 'Could not refresh the expired hold. Please retry.' }, { status: 503 });
       }
+      // Count again now that the hold is written, so parallel requests cannot pass the limit.
+      const after = await countUnpaidHolds(service, auth.user.id);
+      if (after && after.active > MAX_ACTIVE_HOLDS) {
+        const { error: undoError } = await service.from('bookings')
+          .update({ hold_expires_at: existing.hold_expires_at })
+          .eq('id', existing.id).eq('status', 'pending_payment').eq('payment_status', 'pending');
+        if (undoError) console.error('Could not undo a booking hold over the limit:', undoError.message);
+        return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
+      }
       booking = { ...existing, hold_expires_at: refreshed.hold_expires_at };
     }
   }
   if (!booking) {
+    const before = await countUnpaidHolds(service, auth.user.id);
+    if (!before) return NextResponse.json({ error: 'Could not check your unpaid bookings. Please retry.' }, { status: 503 });
+    if (before.active >= MAX_ACTIVE_HOLDS || before.daily >= MAX_UNPAID_PER_DAY) {
+      return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
+    }
     const { data: booked, error: availabilityError } = await service.rpc('get_pro_booked_slots', {
       p_pro_id: providerId, p_from: date, p_to: date,
     });
@@ -257,7 +276,7 @@ export async function POST(request: NextRequest) {
       platform_fee: amounts.commissionAmount, customer_platform_fee: amounts.platformFee, protection_fee: amounts.protectionFee,
       pro_payout: amounts.proPayoutAmount, applied_commission_rate: amounts.commissionRate,
       commission_amount: amounts.commissionAmount, pro_payout_amount: amounts.proPayoutAmount,
-      payment_mode: 'stripe', payment_status: 'pending', status: 'pending_payment',
+      payment_mode: 'stripe', payment_status: 'pending', status: 'pending_payment', created_at: new Date().toISOString(),
       service_date: date, preferred_date: date, preferred_time_slot: slot,
       alternate_date: alternateDate || null, alternate_time_slot: alternateSlot || null,
       customer_name: text(input.customerName, 120) || null, customer_email: text(input.customerEmail, 254) || null,
@@ -267,7 +286,7 @@ export async function POST(request: NextRequest) {
       requires_cslb: amounts.totalAmount >= 1000,
       legal_accepted_at: new Date().toISOString(), legal_version: LEGAL_VERSION,
       checklist_state: input.checklistState && typeof input.checklistState === 'object' ? input.checklistState : {},
-    }).select('id, code, customer_id, provider_id, status, payment_status, payment_mode, selected_package, add_ons, total_amount, applied_commission_rate, preferred_date, preferred_time_slot, alternate_date, alternate_time_slot, customer_name, customer_email, customer_address, customer_city, customer_zip, saved_address_id, stripe_checkout_session_id, hold_expires_at').single();
+    }).select('id, code, created_at, customer_id, provider_id, status, payment_status, payment_mode, selected_package, add_ons, total_amount, applied_commission_rate, preferred_date, preferred_time_slot, alternate_date, alternate_time_slot, customer_name, customer_email, customer_address, customer_city, customer_zip, saved_address_id, stripe_checkout_session_id, hold_expires_at').single();
     if (createError || !created) {
       if (createError?.code === '23505' || createError?.message.includes('pro_slot_taken') || createError?.message.includes('pro_slot_blocked')) {
         return NextResponse.json({ error: 'That time slot was just booked or is unavailable. Please choose another.' }, { status: 409 });
@@ -275,6 +294,15 @@ export async function POST(request: NextRequest) {
       if (createError?.code === 'LM001') return NextResponse.json({ error: createError.message }, { status: 400 });
       console.error('Could not create checkout booking:', createError?.message);
       return NextResponse.json({ error: 'Could not create the booking. Please retry.' }, { status: 503 });
+    }
+    // Count again now that the hold is written, so parallel requests cannot pass the limit.
+    const after = await countUnpaidHolds(service, auth.user.id);
+    if (after && (after.active > MAX_ACTIVE_HOLDS || after.daily > MAX_UNPAID_PER_DAY)) {
+      const { error: undoError } = await service.from('bookings')
+        .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
+        .eq('id', created.id).eq('status', 'pending_payment').eq('payment_status', 'pending');
+      if (undoError) console.error('Could not cancel a booking hold over the limit:', undoError.message);
+      return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
     }
     booking = created;
   }

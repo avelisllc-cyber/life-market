@@ -701,7 +701,8 @@ export default function ProAdminConsole() {
         identity_consent_at: application.identityConsentAt,
         cslb_license_number: application.cslbLicenseNumber || null,
         cslb_verified: false,
-        insurance_verified: application.insuranceVerified,
+        // The application checkbox is the Pro's own statement; only an admin marks it verified.
+        insurance_verified: false,
         background_check_committed: application.backgroundCheckCommitted,
         status: 'pending',
       });
@@ -806,7 +807,6 @@ export default function ProAdminConsole() {
 
     const { data: updatedPro, error } = await supabase.from('pros').update({
       status: status === 'Approved & Published' ? 'approved' : status === 'Rejected' ? 'rejected' : status === 'Info Requested' ? 'info_requested' : 'pending',
-      cslb_verified: status === 'Approved & Published',
       ...(status === 'Approved & Published' ? { avatar_url: avatarUrl } : {}),
     }).eq('id', application.id).select('id').maybeSingle();
     if (error || !updatedPro) {
