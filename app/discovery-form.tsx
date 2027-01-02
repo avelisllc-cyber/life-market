@@ -128,7 +128,7 @@ export default function DiscoveryForm({
 
   if (submittedLeadId) {
     return (
-      <div role="dialog" aria-modal="true" aria-labelledby="discovery-success-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="discovery-success-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 max-md:z-[75] max-md:mb-0">
         <div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 text-center shadow-xl">
           <div aria-hidden="true" className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-2xl font-bold text-emerald-700">✓</div>
           <h2 id="discovery-success-title" className="text-lg font-bold text-slate-900">{copy.requestReceived}</h2>
@@ -146,8 +146,8 @@ export default function DiscoveryForm({
   const inputClass = "mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm";
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="discovery-form-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <form onSubmit={handleSubmit} className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+    <div role="dialog" aria-modal="true" aria-labelledby="discovery-form-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 max-md:z-[75] max-md:mb-0">
+      <form onSubmit={handleSubmit} className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <div className="flex items-start justify-between gap-3">
           <h2 id="discovery-form-title" className="text-lg font-bold text-slate-900">{copy.discoveryTitle}</h2>
           <button type="button" onClick={onClose} aria-label={copy.close} className="rounded-full px-2 py-1 text-lg leading-none text-slate-500 hover:bg-slate-100">×</button>

@@ -20,7 +20,7 @@ export default function SiteHeader() {
       <div className="mx-auto flex min-h-[64px] w-full max-w-7xl min-w-0 items-center justify-between gap-2 px-3 md:h-[68px] sm:gap-4 sm:px-6">
         <Link href="/" onClick={closeOverlaysForHome} className="flex min-w-0 flex-1 items-center gap-0" aria-label="LifeCrew — home">
           <div className="h-16 w-16 md:h-20 md:w-20 shrink-0 flex items-center justify-center overflow-visible">
-            <img src="/images/life-market-mark.png" alt="LifeCrew" className="h-full w-full object-contain" />
+            <img src="/images/life-market-mark.webp" alt="LifeCrew" className="h-full w-full object-contain" />
           </div>
           <span className="-ml-1.5 md:-ml-2 flex min-w-0 flex-col items-start leading-tight md:block">
             <span className="flex min-w-0 items-center gap-1.5 md:gap-2">

@@ -26,6 +26,16 @@ h3 {
   font-family: var(--font-plus-jakarta), var(--font-inter), Arial, sans-serif;
 }
 
+/* The splash is server-rendered, so these apply before React loads. The second
+   rule keeps it on wide native screens (tablets), where md:hidden would hide it. */
+html[data-lm-onboarding='skip'] [data-lm-onboarding-layer] {
+  display: none;
+}
+
+html[data-lm-onboarding='native'] [data-lm-onboarding-layer] {
+  display: block;
+}
+
 /* Safe-area insets for notches and home indicators (viewport-fit=cover). */
 .safe-area-top {
   padding-top: env(safe-area-inset-top, 0px);

@@ -5,8 +5,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { useLanguage } from './language-provider';
 import { BrandText, BrandWordmark } from './brand-wordmark';
 
-const STORAGE_KEY = 'lifemarket_onboarding_done';
-const CHANGE_EVENT = 'lifemarket:onboarding-change';
 const MOBILE_QUERY = '(max-width: 767px)';
 
 const STEPS = [
@@ -64,6 +62,16 @@ function subscribeMobile(callback: () => void) {
 
 function serverMobileSnapshot(): boolean {
   return false;
+}
+
+// Set by ONBOARDING_SCRIPT when the page loads, so it cannot change later
+// even after the app removes the Stripe parameters from the address.
+function subscribeSkip() {
+  return () => {};
+}
+
+function skipSnapshot(): boolean {
+  return (window as Window & { __lmSkipOnboarding?: boolean }).__lmSkipOnboarding === true;
 }
 
 // Animated SVG scene: pro team badge with avatar bubbles.
@@ -189,6 +197,7 @@ const SCENES = [TeamScene, StatusScene, PriceScene] as const;
 export default function OnboardingFlow() {
   const { t } = useLanguage();
   const isMobile = useSyncExternalStore(subscribeMobile, isMobileContext, serverMobileSnapshot);
+  const skipped = useSyncExternalStore(subscribeSkip, skipSnapshot, serverMobileSnapshot);
   const [finished, setFinished] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [splashComplete, setSplashComplete] = useState(false);
@@ -197,18 +206,11 @@ export default function OnboardingFlow() {
   // Opaque layer covers the home page from first paint until the splash ends.
   // After the splash, mobile keeps the slides up until the user finishes them.
   // Desktop never shows the layer (md:hidden) and is released once the splash ends.
-  // The stored flag is never read here, so slides always appear after the splash.
-  const blocking = !finished && (!splashComplete || isMobile);
+  // Neither shows again in the same session, or on Stripe or password-reset returns.
+  const blocking = !skipped && !finished && (!splashComplete || isMobile);
 
-  // The only place the done flag is written: the user finishing or skipping the slides.
   const handleFinish = useCallback(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, 'true');
-    } catch (error) {
-      console.error('Unable to save onboarding state:', error);
-    }
     setFinished(true);
-    window.dispatchEvent(new Event(CHANGE_EVENT));
     // Land at the very top of the home page; never anchor to #categories.
     if (window.location.hash === '#categories') {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -228,7 +230,7 @@ export default function OnboardingFlow() {
     setActiveIndex(Math.round(scroller.scrollLeft / scroller.clientWidth));
   }, []);
 
-  // Splash runs for SPLASH_MS on first visit, then cross-fades into the slides.
+  // Splash runs for SPLASH_MS once per session, then cross-fades into the slides.
   // Timer is set once on mount so hydration or re-renders (including StrictMode) never cancel it.
   useEffect(() => {
     const timer = window.setTimeout(() => setSplashComplete(true), SPLASH_MS);
@@ -253,6 +255,7 @@ export default function OnboardingFlow() {
   return (
     <div
       role="dialog"
+      data-lm-onboarding-layer
       aria-modal="true"
       aria-labelledby="onboarding-title"
       className="fixed inset-0 z-[100] overflow-hidden bg-[#FAF8F5] md:hidden"
@@ -277,7 +280,7 @@ export default function OnboardingFlow() {
               style={{ animation: 'lm-logo-in .6s ease-out both' }}
             >
               <img
-                src="/images/life-market-mark.png"
+                src="/images/life-market-mark.webp"
                 alt={t('LifeCrew logo')}
                 width={180}
                 height={180}
@@ -303,11 +306,11 @@ export default function OnboardingFlow() {
             showSlides ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
         >
-          <div className="flex items-center justify-start px-5 pt-[max(1rem,env(safe-area-inset-top))]">
+          <div className="flex items-center justify-between gap-3 px-5 pt-[max(1rem,env(safe-area-inset-top))]">
             <div className="inline-flex w-fit items-center gap-1">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden">
                 <Image
-                  src="/images/life-market-mark.png"
+                  src="/images/life-market-mark.webp"
                   alt={t('LifeCrew logo')}
                   width={64}
                   height={64}
@@ -319,6 +322,13 @@ export default function OnboardingFlow() {
                 <BrandWordmark />
               </span>
             </div>
+            <button
+              type="button"
+              onClick={handleFinish}
+              className="-mr-3 min-h-11 min-w-11 shrink-0 rounded-full px-3 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300"
+            >
+              {t('Skip')}
+            </button>
           </div>
 
           <div

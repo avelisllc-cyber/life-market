@@ -6279,7 +6279,7 @@ onClick={async () => {
             />
             <div className="relative z-10 flex items-center bg-white px-6 py-8 sm:px-9 md:min-h-[580px] md:bg-transparent lg:px-12">
               <div className="max-w-xl">
-                <p className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white/90 px-2.5 py-1 text-xs font-semibold leading-snug tracking-normal text-slate-700 shadow-sm backdrop-blur sm:gap-2 sm:px-3 sm:py-1.5 sm:text-sm md:text-base">
+                <p className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white/90 px-2.5 py-1 text-xs font-semibold leading-snug tracking-normal text-slate-700 shadow-sm backdrop-blur sm:gap-2 sm:px-3 sm:py-1.5 sm:text-sm md:text-base max-[375px]:whitespace-normal max-[375px]:rounded-2xl">
                   <span className="text-amber-500">★</span>
                   <span>Trusted Local Home Services in Los Angeles</span>
                 </p>
@@ -6327,7 +6327,7 @@ onClick={async () => {
                     {displayNotice(searchNotice)}
                   </p>
                 )}
-                <div className="mt-6 flex flex-nowrap items-center justify-between gap-2 text-[11px] font-medium leading-6 text-slate-700 sm:mt-8 sm:justify-start sm:gap-x-5 sm:text-sm">
+                <div className="mt-6 flex flex-nowrap items-center justify-between gap-2 text-[11px] font-medium leading-6 text-slate-700 sm:mt-8 sm:justify-start sm:gap-x-5 sm:text-sm max-[375px]:flex-wrap max-[375px]:justify-start max-[375px]:gap-x-4">
                   <span className="whitespace-nowrap">
                     <span className="mr-1 text-emerald-600 sm:mr-1.5">✓</span>
                     {t('Verified Reviews')}
@@ -6551,7 +6551,7 @@ onClick={async () => {
                 className="relative flex w-28 h-28 md:w-32 md:h-32 shrink-0 rounded-2xl bg-[#f4eee2] border border-[#e6dfd1] flex items-center justify-center p-1 overflow-hidden"
               >
                 <Image
-                  src="/custom-projects-icon.png"
+                  src="/custom-projects-icon.webp"
                   alt=""
                   fill
                   sizes="(min-width: 768px) 128px, 112px"
@@ -7282,7 +7282,7 @@ onClick={async () => {
       {/* Detailed storefront modal */}
       {isStorefrontOpen && selectedPro && (
         <div
-          className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4"
+          className="fixed inset-0 z-[60] flex items-end justify-center max-md:z-[75] sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label={`Storefront for ${selectedPro.full_name}`}
@@ -7293,7 +7293,7 @@ onClick={async () => {
             onClick={() => setIsStorefrontOpen(false)}
             className="absolute inset-0 bg-slate-900/60"
           />
-          <div className="relative max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-t-3xl bg-white shadow-xl sm:rounded-3xl">
+          <div className="relative max-h-[92vh] w-full max-w-3xl overflow-y-auto max-md:max-h-[92dvh] max-md:pb-[env(safe-area-inset-bottom,0px)] rounded-t-3xl bg-white shadow-xl sm:rounded-3xl">
             <div className="sticky top-0 z-10 flex items-start justify-between border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="relative inline-flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-emerald-500 to-teal-700 text-sm font-extrabold text-white ring-2 ring-emerald-100">
@@ -7539,7 +7539,7 @@ onClick={async () => {
       {/* Reservation confirmation card */}
       {confirmedBooking && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 max-md:z-[75]"
           role="dialog"
           aria-modal="true"
           aria-label={`Reservation confirmation ${confirmedBooking.code}`}
@@ -7550,7 +7550,7 @@ onClick={async () => {
             onClick={() => setConfirmedBooking(null)}
             className="absolute inset-0 bg-slate-900/60"
           />
-          <div className="relative w-full max-w-lg rounded-3xl bg-white p-6 shadow-xl">
+          <div className="relative w-full max-w-lg rounded-3xl bg-white p-6 shadow-xl max-md:max-h-[92dvh] max-md:overflow-y-auto">
             <div className="text-center">
               <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-2xl">
                 ✓
@@ -8454,7 +8454,7 @@ onClick={async () => {
       {/* Booking summary modal */}
       {isBookingOpen && selectedPro && selectedQuote && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center max-md:z-[75] sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label={`Booking summary for ${selectedPro.full_name}`}
@@ -8465,7 +8465,7 @@ onClick={async () => {
             onClick={() => setIsBookingOpen(false)}
             className="absolute inset-0 bg-slate-900/60"
           />
-          <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white shadow-xl sm:rounded-3xl">
+          <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto max-md:max-h-[92dvh] max-md:pb-[env(safe-area-inset-bottom,0px)] rounded-t-3xl bg-white shadow-xl sm:rounded-3xl">
             <div className="sticky top-0 flex items-start justify-between gap-4 border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
               <div>
                 <h2 className="text-lg font-extrabold tracking-tight text-slate-900">
