@@ -99,51 +99,20 @@ export async function POST(request: NextRequest) {
     }
   }
 
-// Stripe transfers/payouts succeeding => settle the corresponding payout.
-  const eventType = event.type as string;
-  if (
-    eventType === 'transfer.created' ||
-    eventType === 'transfer.updated' ||
-    eventType === 'transfer.paid' ||
-    eventType === 'payout.paid' ||
-    eventType === 'payout.updated' ||
-    eventType === 'payout.failed'
-  ) {
+  // Bank payout results. Transfers are recorded by the payout release itself, so
+  // transfer events must not change the ledger.
+  if (event.type === 'payout.paid' || event.type === 'payout.failed') {
     if (event.livemode !== key.startsWith('sk_live_')) {
       return NextResponse.json({ error: 'Stripe environment mismatch.' }, { status: 400 });
     }
     try {
-      const isTransfer = eventType.startsWith('transfer');
-      const isPayout = eventType.startsWith('payout');
-      const stripeId =
-        (event.data.object as { id?: string } | undefined)?.id ?? null;
-      const accountId =
-        (event.data.object as { destination?: string; account?: string } | undefined)
-          ?.destination ??
-        (event.data.object as { account?: string } | undefined)?.account ??
-        null;
-      const isPaid = eventType === 'transfer.paid' || eventType === 'payout.paid';
-      let query = service.from('provider_payouts').update({
-        status: isPaid ? 'settled' : 'on_hold',
+      const { error: settleError } = await service.from('provider_payouts').update({
+        status: event.type === 'payout.paid' ? 'settled' : 'on_hold',
         updated_at: new Date().toISOString(),
-      });
-      if (stripeId && isTransfer) {
-        query = query.eq('stripe_transfer_id', stripeId);
-      } else if (stripeId && isPayout) {
-        query = query.eq('stripe_payout_id', stripeId);
-      } else if (accountId) {
-        query = query.eq('stripe_account_id', accountId);
-      } else {
-        return NextResponse.json({ received: true });
-      }
-      query = query.in('status', ['pending_clearance', 'available']);
-      const { data: settled, error: settleError } = await query.select('id');
+      }).eq('stripe_payout_id', event.data.object.id).in('status', ['pending_clearance', 'available', 'paid_out']);
       if (settleError) {
         console.error('Could not settle payout from Stripe event:', settleError.message);
         return NextResponse.json({ error: 'Could not settle payout.' }, { status: 503 });
-      }
-      if (!settled || settled.length === 0) {
-        console.warn('Stripe event matched no provider payout:', event.type, stripeId, accountId);
       }
       return NextResponse.json({ received: true });
     } catch (error) {

@@ -3,6 +3,13 @@ export function configuredBookingCronSecret(): string | null {
   return secret && secret.length >= 32 && !/replace|placeholder|your_/i.test(secret) ? secret : null;
 }
 
+// Payouts move money, so their scheduled call has a separate secret.
+export function configuredPayoutCronSecret(): string | null {
+  const secret = process.env.PAYOUT_CRON_SECRET?.trim();
+  if (!secret || secret.length < 32 || /replace|placeholder|your_/i.test(secret)) return null;
+  return secret === process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ? null : secret;
+}
+
 export function developmentHoldCleanupEnabled(stripeKey: string): boolean {
   return process.env.NODE_ENV === 'development' && stripeKey.startsWith('sk_test_') &&
     !configuredBookingCronSecret();
