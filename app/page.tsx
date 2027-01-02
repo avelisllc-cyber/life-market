@@ -4174,7 +4174,8 @@ export default function HomePage() {
     const errors: string[] = [];
     for (const kind of ['before', 'after'] as const) {
       const photo = serviceProof[kind];
-      if (!photo?.dataUrl) continue;
+      // Stored photos carry a signed link. Only newly picked ones need uploading.
+      if (!photo?.dataUrl?.startsWith('data:')) continue;
       const blob = await dataUrlToBlob(photo.dataUrl);
       if (!blob) {
         errors.push(`${kind}: could not decode image`);
@@ -4238,7 +4239,12 @@ export default function HomePage() {
         console.warn('[proof] storage upload warnings for', code, errors);
       }
       const hasStored = Boolean(proof.before || proof.after);
-      const nextProof: ServiceProof = hasStored ? proof : serviceProof;
+      // A new photo that failed to upload is not kept, so it never looks saved.
+      const nextProof: ServiceProof = { ...serviceProof };
+      for (const kind of ['before', 'after'] as const) {
+        if (proof[kind]) nextProof[kind] = proof[kind];
+        else if (nextProof[kind]?.dataUrl?.startsWith('data:')) nextProof[kind] = booking.serviceProof?.[kind];
+      }
       persistBookings(
         bookings.map((item) =>
           item.code === code ? { ...item, serviceProof: nextProof, proofStorageErrors: errors } : item,
@@ -4252,7 +4258,9 @@ export default function HomePage() {
           void saveBooking(synced, false);
         }
       }
-      return { ok: true, error: errors.length ? errors.join('; ') : undefined };
+      return errors.length
+        ? { ok: false, error: 'Photo could not be saved. Please try again.' }
+        : { ok: true };
     }
     // Offline / local / no-id: keep the existing inline behavior.
     persistBookings(

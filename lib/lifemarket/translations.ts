@@ -2442,6 +2442,11 @@ export const translations = [
   ["Home", "Inicio", "首页"],
   ["Bookings", "Reservas", "预约"],
   ["Saved", "Guardados", "收藏"],
+  [
+    "Photo could not be saved. Please try again.",
+    "No se pudo guardar la foto. Inténtalo de nuevo.",
+    "照片无法保存，请重试。",
+  ],
 ] as const;
 
 export type TranslationKey = (typeof translations)[number][0];
