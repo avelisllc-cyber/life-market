@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
 import { getServiceClient } from '@/lib/supabase/service';
 import { getSupabaseEnvironment } from '@/lib/supabase/env';
+import { serviceDateReached } from '@/lib/lifemarket/cancellation';
 
 type BookingRow = {
   id: string;
@@ -23,7 +24,13 @@ type BookingRow = {
   platform_fee: number | null;
   pro_payout: number | null;
   completed_at: string | null;
+  accepted_date: string | null;
+  preferred_date: string | null;
+  service_date: string | null;
 };
+
+const OPEN_STATUSES = ['confirmed', 'pending_confirmation'];
+const TOO_EARLY = 'You can confirm this job on or after the service date.';
 
 export async function POST(request: NextRequest) {
   const service = getServiceClient();
@@ -82,7 +89,7 @@ export async function POST(request: NextRequest) {
 
   const { data: booking, error: bookingError } = await service
     .from('bookings')
-    .select('id, code, customer_id, provider_id, customer_name, provider_name, status, payment_status, pro_completed_at, customer_completed_at, marked_done_at, auto_completed, customer_rating, customer_review, total_amount, platform_fee, pro_payout, completed_at')
+    .select('id, code, customer_id, provider_id, customer_name, provider_name, status, payment_status, pro_completed_at, customer_completed_at, marked_done_at, auto_completed, customer_rating, customer_review, total_amount, platform_fee, pro_payout, completed_at, accepted_date, preferred_date, service_date')
     .eq('id', bookingId)
     .maybeSingle();
   if (bookingError || !booking) {
@@ -98,44 +105,65 @@ export async function POST(request: NextRequest) {
     .maybeSingle();
   const isPro = Boolean(proRow && proRow.user_id === userId);
   const isCustomer = b.customer_id === userId;
+  const serviceDay = b.accepted_date ?? b.preferred_date ?? b.service_date;
+
+  // Saves one side's confirmation. The job is completed once both sides are in,
+  // also when they confirm at the same moment.
+  const saveConfirmation = async (values: Record<string, unknown>, ownerColumn: string, ownerId: string) => {
+    const failed = (status: number, error: string) =>
+      ({ failure: NextResponse.json({ error }, { status }), status: '' });
+    const { data: saved, error } = await service
+      .from('bookings')
+      .update(values)
+      .eq('id', b.id)
+      .eq(ownerColumn, ownerId)
+      .in('status', OPEN_STATUSES)
+      .select('status, pro_completed_at, customer_completed_at')
+      .maybeSingle();
+    if (error) return failed(503, 'Could not confirm job completion.');
+    if (!saved) return failed(409, 'The booking changed. Refresh and try again.');
+    if (saved.status !== 'completed' && saved.pro_completed_at && saved.customer_completed_at) {
+      const { error: completeError } = await service
+        .from('bookings')
+        .update({ status: 'completed', completed_at: new Date().toISOString() })
+        .eq('id', b.id)
+        .eq('status', 'pending_confirmation');
+      if (completeError) return failed(503, 'Could not confirm job completion.');
+      return { failure: null, status: 'completed' };
+    }
+    return { failure: null, status: String(saved.status) };
+  };
 
   if (role === 'pro') {
     // Pros may only mark their own completion; they CANNOT submit ratings/reviews.
     if (!isPro) {
       return NextResponse.json({ error: 'Only the assigned Pro can confirm job completion.' }, { status: 403 });
     }
-    if (b.payment_status !== 'paid' || b.status !== 'confirmed') {
+    if (b.payment_status !== 'paid' || !OPEN_STATUSES.includes(b.status) || b.pro_completed_at) {
       return NextResponse.json({ error: 'Job completion requires a paid, confirmed booking.' }, { status: 409 });
     }
+    if (!serviceDateReached(serviceDay)) {
+      return NextResponse.json({ error: TOO_EARLY }, { status: 409 });
+    }
     const now = new Date().toISOString();
-    const bothConfirmed = Boolean(b.customer_completed_at);
-    const updateData: Record<string, unknown> = {
+    const both = Boolean(b.customer_completed_at);
+    const result = await saveConfirmation({
       pro_completed_at: now,
-      // Mark when the pro confirmed (starts the 72h auto-confirm window).
-      marked_done_at: now,
+      // Starts the 72h auto-confirm window, unless the customer already did.
+      marked_done_at: b.marked_done_at ?? now,
       // Two-sided: the first party to confirm moves the job to
       // pending_confirmation; it becomes Completed only when both confirm.
-      status: bothConfirmed ? 'completed' : 'pending_confirmation',
-    };
-    if (bothConfirmed) {
-      updateData.completed_at = now;
-    }
-    const { error } = await service
-      .from('bookings')
-      .update(updateData)
-      .eq('id', b.id)
-      .eq('provider_id', b.provider_id)
-      .select('id')
-      .maybeSingle();
-    if (error) {
-      return NextResponse.json({ error: 'Could not confirm job completion.' }, { status: 503 });
-    }
+      status: both ? 'completed' : 'pending_confirmation',
+      ...(both ? { completed_at: now } : {}),
+    }, 'provider_id', b.provider_id);
+    if (result.failure) return result.failure;
+    const bothConfirmed = result.status === 'completed';
     return NextResponse.json({
       ok: true,
       message: bothConfirmed ? 'Both parties confirmed job completion.' : 'Job completion confirmed by Pro.',
       pro_completed_at: now,
       completed_at: bothConfirmed ? now : b.completed_at,
-      status: bothConfirmed ? 'completed' : b.status,
+      status: result.status,
       bothConfirmed,
     });
   }
@@ -162,37 +190,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Comment is required (max 500 characters).' }, { status: 400 });
   }
 
+  if (!serviceDateReached(serviceDay)) {
+    return NextResponse.json({ error: TOO_EARLY }, { status: 409 });
+  }
+
   const now = new Date().toISOString();
-  const bothConfirmed = Boolean(b.pro_completed_at);
-  const updateData: Record<string, unknown> = {
-    customer_completed_at: now,
+  const both = Boolean(b.pro_completed_at);
+  const result = await saveConfirmation({
+    customer_completed_at: b.customer_completed_at ?? now,
     // Mark when the customer confirmed (starts the 72h auto-confirm window if
     // the pro hasn't confirmed yet).
     marked_done_at: b.marked_done_at ?? now,
     // Two-sided: the first party to confirm moves the job to
     // pending_confirmation; it becomes Completed only when both confirm.
-    status: bothConfirmed ? 'completed' : 'pending_confirmation',
-  };
-  if (bothConfirmed) {
-    updateData.completed_at = now;
-  }
-  if (rating != null) {
-    updateData.customer_rating = rating;
-  }
-  if (comment) {
-    updateData.customer_review = comment;
-  }
-
-  const { error: updateError } = await service
-    .from('bookings')
-    .update(updateData)
-    .eq('id', b.id)
-    .eq('customer_id', b.customer_id)
-    .select('id')
-    .maybeSingle();
-  if (updateError) {
-    return NextResponse.json({ error: 'Could not confirm job completion.' }, { status: 503 });
-  }
+    status: both ? 'completed' : 'pending_confirmation',
+    ...(both ? { completed_at: now } : {}),
+    ...(rating != null ? { customer_rating: rating } : {}),
+    ...(comment ? { customer_review: comment } : {}),
+  }, 'customer_id', b.customer_id);
+  if (result.failure) return result.failure;
+  const bothConfirmed = result.status === 'completed';
 
   // Only upsert a review when the customer actually supplied a rating + comment.
   if (rating != null && comment) {
@@ -221,7 +238,7 @@ export async function POST(request: NextRequest) {
     completed_at: bothConfirmed ? now : b.completed_at,
     customer_rating: rating ?? undefined,
     customer_review: comment ?? undefined,
-    status: bothConfirmed ? 'completed' : b.status,
+    status: result.status,
     bothConfirmed,
   });
 }

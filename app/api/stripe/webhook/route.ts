@@ -3,6 +3,7 @@ import Stripe from 'stripe';
 import { getServiceClient } from '@/lib/supabase/service';
 import { configuredStripeKey, configuredWebhookSecret } from '@/lib/stripe-config';
 import { syncAdminRefund } from '@/lib/lifemarket/admin-refunds';
+import { syncCancellationRefund } from '@/lib/cancellation-refunds';
 import { reconcileCheckoutSession } from '@/lib/checkout-reconciliation';
 import { sendPaymentConfirmationEmails } from '@/lib/lifemarket/payment-emails';
 
@@ -52,12 +53,14 @@ export async function POST(request: NextRequest) {
   }
   if (event.type === 'refund.created' || event.type === 'refund.updated' || event.type === 'refund.failed') {
     const refund = event.data.object;
-    if (!refund.metadata?.admin_refund_operation_id) return NextResponse.json({ received: true });
+    const cancellation = Boolean(refund.metadata?.cancellation_booking_id);
+    if (!cancellation && !refund.metadata?.admin_refund_operation_id) return NextResponse.json({ received: true });
     if (event.livemode !== key.startsWith('sk_live_')) return NextResponse.json({ error: 'Stripe environment mismatch.' }, { status: 400 });
     try {
       const stripe = new Stripe(key);
       const currentRefund = await stripe.refunds.retrieve(refund.id);
-      await syncAdminRefund(stripe, service, currentRefund);
+      if (cancellation) await syncCancellationRefund(service, currentRefund);
+      else await syncAdminRefund(stripe, service, currentRefund);
       return NextResponse.json({ received: true });
     } catch (error) {
       console.error('Could not reconcile Stripe refund:', error);

@@ -31,7 +31,7 @@ const HELP_FAQS: HelpFaq[] = [
   {
     category: 'booking', audience: ['customers', 'pros'],
     question: 'How do I change or cancel a booking?',
-    answer: 'Review the booking details and use in-app messages to discuss changes. Cancellation terms and applicable fees are in the Terms of Service.',
+    answer: 'To cancel, open My Bookings and press Cancel booking before the appointment starts. It is free 24 hours or more before the start; after that 25% of the total is kept. To change details, use in-app messages.',
   },
   {
     category: 'payments', audience: ['customers', 'pros'],

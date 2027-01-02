@@ -124,10 +124,11 @@ export default function ProCompliancePage() {
           estimated Pro share are disclosed where available before accepting work.
           Commission is deducted from the Pro&apos;s service amount; the customer&apos;s protection
           fee is separate.
-          Customer cancellations made at least 24 hours before the scheduled start receive the
-          applicable refund terms. Cancellations within 24 hours or no-shows may incur a disclosed
-          partial fee. Pro cancellations and no-shows are subject to refund and account-review
-          procedures.
+          Customer cancellations made 24 hours or more before the scheduled start are refunded in
+          full. Later cancellations keep 25% of the booking total, and the Pro receives their share
+          of that fee after commission. If a Pro cancels, the customer is refunded in full and the
+          cancellation counts on the Pro&apos;s record. Bookings cannot be cancelled after the
+          scheduled start.
         </p>
 
         <h2 className="text-lg font-bold text-slate-900">Quotes, bookings, and in-app communications</h2>

@@ -118,6 +118,8 @@ import {
   providerMatchesLosAngelesArea,
 } from "@/lib/lifemarket/la-area";
 import SupabaseAccount from "./supabase-account";
+import CancelBooking, { type CancellationResult } from "./cancel-booking";
+import { serviceDateReached } from "@/lib/lifemarket/cancellation";
 import AvailabilityCalendar from "./availability-calendar";
 import ProAvailabilityManager from "./pro-availability-manager";
 import {
@@ -703,6 +705,7 @@ interface LocalBooking {
   cancelledBy?: string;
   cancellationFee?: number;
   refundedAt?: string;
+  refundedAmount?: number;
   proCompletedAt?: string;
   customerCompletedAt?: string;
   completedAt?: string;
@@ -833,6 +836,7 @@ function mergeBookingLists(
               cancellationFee:
                 booking.cancellationFee ?? current.cancellationFee,
               refundedAt: booking.refundedAt ?? current.refundedAt,
+              refundedAmount: booking.refundedAmount ?? current.refundedAmount,
               cslbLicenseNumber:
                 booking.cslbLicenseNumber ?? current.cslbLicenseNumber,
               cslbNoticeAcknowledged:
@@ -884,9 +888,7 @@ function mergeVerifiedPayments(
         (booking) =>
           booking.status === "Confirmed" ||
           booking.paymentStatus === "paid" ||
-          (booking.paymentMode === "stripe" &&
-            booking.paymentStatus === "pending" &&
-            booking.status === "Cancelled"),
+          booking.status === "Cancelled",
       )
       .map((booking) => [booking.code, booking]),
   );
@@ -909,6 +911,12 @@ function mergeVerifiedPayments(
       commissionAmount: paid.commissionAmount,
       proPayoutAmount: paid.proPayoutAmount,
       proPayout: paid.proPayout,
+      proCompletedAt: paid.proCompletedAt ?? booking.proCompletedAt,
+      customerCompletedAt: paid.customerCompletedAt ?? booking.customerCompletedAt,
+      cancelledAt: paid.cancelledAt,
+      cancelledBy: paid.cancelledBy,
+      cancellationFee: paid.cancellationFee,
+      refundedAmount: paid.refundedAmount,
     };
   });
 }
@@ -1052,15 +1060,13 @@ function badgeForProvider(
   const completedBookings = providerBookings.filter(
     (booking) => booking.status === "Completed",
   ).length;
-  const cancelledBookings = providerBookings.filter(
-    (booking) => booking.status === "Cancelled",
-  ).length;
   const storedCompleted = provider.completed_jobs ?? 0;
   const storedCancelled = provider.cancelled_jobs ?? 0;
   const completed = provider.id.startsWith("sample-")
     ? storedCompleted + completedBookings
     : Math.max(completedBookings, storedCompleted);
-  const cancelled = Math.max(cancelledBookings, storedCancelled);
+  // Only the Pro's own cancellations count against the badge.
+  const cancelled = storedCancelled;
   const currentBadge =
     provider.badge_tier === "none"
       ? "none"
@@ -1068,13 +1074,7 @@ function badgeForProvider(
   return calculateProBadge({
     completedBookings: completed,
     cancelledBookings: cancelled,
-    totalBookings: Math.max(
-      providerBookings.filter(
-        (booking) =>
-          booking.status === "Completed" || booking.status === "Cancelled",
-      ).length,
-      completed + cancelled,
-    ),
+    totalBookings: completed + cancelled,
     averageRating: provider.rating,
     reviewCount: Math.max(
       provider.review_count,
@@ -3799,6 +3799,48 @@ export default function HomePage() {
     }
   }
 
+  // Completion opens on the service date (Los Angeles time).
+  function completionTooEarly(booking: LocalBooking): boolean {
+    return (
+      isSupabaseConfigured &&
+      /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(booking.id || "") &&
+      !serviceDateReached(booking.acceptedDate || booking.date)
+    );
+  }
+
+  function applyCancellation(code: string, result: CancellationResult) {
+    const current =
+      bookings.find((item) => item.code === code) ??
+      (proProviderBookings.find((item) => item.code === code) as unknown as LocalBooking | undefined);
+    if (!current) return;
+    const updated: LocalBooking = {
+      ...current,
+      status: "Cancelled",
+      cancelledAt: current.cancelledAt ?? new Date().toISOString(),
+      cancelledBy: result.cancelledBy,
+      cancellationFee: result.feeCents / 100,
+      refundedAmount: result.refunded ? result.refundCents / 100 : 0,
+      paymentStatus:
+        result.refunded && result.refundCents > 0 && result.feeCents === 0
+          ? "refunded"
+          : current.paymentStatus,
+    };
+    persistBookings(
+      bookings.map((item) => (item.code === code ? updated : item)),
+    );
+    setProProviderBookings((rows) =>
+      rows.map((item) =>
+        item.code === code ? (updated as unknown as BookingData) : item,
+      ),
+    );
+    recordNotification(
+      "booking",
+      t("Booking cancelled"),
+      t("The booking was cancelled."),
+      { bookingId: updated.id, bookingCode: updated.code },
+    );
+  }
+
   async function confirmProCompletion(code: string) {
     if (completionInFlight) return;
     const booking = bookings.find((item) => item.code === code);
@@ -3848,6 +3890,11 @@ export default function HomePage() {
       );
       persistBookings(next);
       const updated = next.find((item) => item.code === code);
+      setProProviderBookings((current) =>
+        current.map((item) =>
+          item.code === code && updated ? (updated as unknown as BookingData) : item,
+        ),
+      );
       if (updated) {
         recordNotification(
           "service",
@@ -5785,17 +5832,31 @@ onClick={async () => {
                                 {t("Accept & Confirm Job")}
                               </button>
                             )}
-                          {booking.status === "Confirmed" && !booking.proCompletedAt && (
-                            <button
-                              type="button"
-                              disabled={completionInFlight}
-                              onClick={() => confirmProCompletion(booking.code)}
-                              className="mt-3 w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2.5 text-sm font-bold text-emerald-800 disabled:opacity-60"
-                            >
-                              {completionInFlight
-                                ? t("Confirming job completion...")
-                                : t("Mark Job Done")}
-                            </button>
+                          {(booking.status === "Confirmed" ||
+                            booking.status === "Pending confirmation") &&
+                            !booking.proCompletedAt && (
+                            <>
+                              {booking.customerCompletedAt && (
+                                <p className="mt-3 text-sm font-semibold text-amber-800">
+                                  {t("The customer already confirmed. Mark the job done to finish.")}
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                disabled={completionInFlight || completionTooEarly(booking)}
+                                onClick={() => confirmProCompletion(booking.code)}
+                                className="mt-3 w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2.5 text-sm font-bold text-emerald-800 disabled:opacity-60"
+                              >
+                                {completionInFlight
+                                  ? t("Confirming job completion...")
+                                  : t("Mark Job Done")}
+                              </button>
+                              {completionTooEarly(booking) && (
+                                <p className="mt-1 text-xs text-slate-500">
+                                  {t("You can confirm this job on or after the service date.")}
+                                </p>
+                              )}
+                            </>
                           )}
                           {(booking.status === "Confirmed" ||
                             booking.status === "Pending confirmation") &&
@@ -5809,6 +5870,11 @@ onClick={async () => {
                               {t("Waiting for customer confirmation")}
                             </button>
                           )}
+                          <CancelBooking
+                            booking={booking}
+                            role="pro"
+                            onCancelled={(result) => applyCancellation(booking.code, result)}
+                          />
                           {isSupabaseConfigured && booking.id && (
                             <a
                               href={`/disputes?bookingId=${encodeURIComponent(booking.id)}`}
@@ -8189,7 +8255,7 @@ onClick={async () => {
                         )}
                         <button
                           type="button"
-                          disabled={completionInFlight}
+                          disabled={completionInFlight || completionTooEarly(booking)}
                           onClick={() =>
                             confirmCustomerCompletion(booking.code)
                           }
@@ -8199,8 +8265,18 @@ onClick={async () => {
                             ? t("Confirming job completion...")
                             : t("Confirm Completion")}
                         </button>
+                        {completionTooEarly(booking) && (
+                          <p className="mt-1 text-xs text-amber-800">
+                            {t("You can confirm this job on or after the service date.")}
+                          </p>
+                        )}
                           </section>
                         )}
+                        <CancelBooking
+                          booking={booking}
+                          role="customer"
+                          onCancelled={(result) => applyCancellation(booking.code, result)}
+                        />
                         {isSupabaseConfigured && booking.id && (
                           <div className="mt-3">
                             <button
@@ -9036,33 +9112,27 @@ onClick={async () => {
                   </h3>
                   <ul className="mt-2 space-y-2 text-sm text-slate-600">
                     <li className="flex gap-2">
-                      <span className="font-bold text-emerald-600">48h+</span>
+                      <span className="font-bold text-emerald-600">24h+</span>
                       <span>
                         {t("Free cancellation — full refund, no fee.")}
                       </span>
                     </li>
                     <li className="flex gap-2">
-                      <span className="font-bold text-amber-600">24–48h</span>
+                      <span className="font-bold text-amber-600">&lt;24h</span>
                       <span>
                         {t("Cancellation fee of 25% of the total amount.")}
                       </span>
                     </li>
                     <li className="flex gap-2">
-                      <span className="font-bold text-amber-600">&lt;24h</span>
+                      <span className="font-bold text-emerald-600">Pro</span>
                       <span>
-                        {t(
-                          "Late cancellation / no-show fee of 50% of the total amount.",
-                        )}
+                        {t("If your Pro cancels, you get a full refund.")}
                       </span>
                     </li>
                     <li className="flex gap-2">
-                      <span className="font-bold text-slate-500">
-                        {t("On-site")}
-                      </span>
+                      <span className="font-bold text-slate-500">{t("On-site")}</span>
                       <span>
-                        {t(
-                          "Once the pro has arrived and work has started, the service and selected add-ons are non-refundable.",
-                        )}
+                        {t("Once the appointment has started it cannot be cancelled. Open a dispute to report a problem.")}
                       </span>
                     </li>
                   </ul>

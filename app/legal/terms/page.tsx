@@ -76,32 +76,33 @@ export default function TermsPage() {
 
         <h2 className="text-lg font-bold text-slate-900">Cancellation policy</h2>
         <p>
-          The cancellation window is measured from the scheduled appointment start time:
+          The cancellation window is measured from the start of the booked time slot, Los Angeles
+          time (morning 8:00 AM, afternoon 12:00 PM, evening 4:00 PM):
         </p>
         <ul className="list-disc space-y-1 pl-5">
           <li>
-            <strong>24 or more hours before service:</strong> the customer receives a full refund,
-            unless a non-refundable payment processing fee applies and was clearly disclosed at
-            checkout.
+            <strong>Customer cancels 24 hours or more before the start:</strong> full refund,
+            including service and protection fees.
           </li>
           <li>
-            <strong>Within 24 hours or customer no-show:</strong> a clearly disclosed partial
-            cancellation or no-show fee, generally from 25% to 50% or tied to documented Pro
-            schedule and preparation impact, may apply; the remainder is refunded.
+            <strong>Customer cancels less than 24 hours before the start:</strong> 25% of the
+            booking total is kept as a cancellation fee and the remaining 75% is refunded. The Pro
+            receives their share of that fee after commission.
           </li>
           <li>
-            <strong>Pro cancellation or Pro no-show:</strong> the customer receives a full refund,
-            and the incident is tracked on the Pro&apos;s account for compliance review.
+            <strong>Pro cancels:</strong> the customer receives a full refund, and the cancellation
+            is recorded on the Pro&apos;s account.
           </li>
           <li>
-            <strong>Work already started or custom quotes:</strong> work performed on-site or
-            approved custom-quote milestones are settled based on completed work and the agreed
-            scope rather than reversed in full.
+            <strong>After the scheduled start, or once either side has confirmed completion:</strong>{' '}
+            the booking can no longer be cancelled. No-shows, on-site problems, and custom-quote
+            milestones are handled through a dispute case, based on the work completed and the
+            agreed scope.
           </li>
         </ul>
         <p>
-          Any Live Mode Stripe refund or fee must be processed separately; a booking status change
-          does not automatically refund or collect money.
+          Cancelling with the Cancel booking button sends any refund to the original payment method
+          through Stripe. Other booking status changes do not refund or collect money.
         </p>
 
         <h2 className="text-lg font-bold text-slate-900">California licensing and project scope</h2>

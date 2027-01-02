@@ -296,9 +296,9 @@ export const translations = [
     "如何更改或取消预约？",
   ],
   [
-    "Review the booking details and use in-app messages to discuss changes. Cancellation terms and applicable fees are in the Terms of Service.",
-    "Revisa los detalles de la reserva y usa los mensajes de la aplicación para hablar sobre cambios. Las condiciones y cargos por cancelación están en los Términos del servicio.",
-    "查看预约详情，并通过应用内消息商议更改。取消条款和适用费用见服务条款。",
+    "To cancel, open My Bookings and press Cancel booking before the appointment starts. It is free 24 hours or more before the start; after that 25% of the total is kept. To change details, use in-app messages.",
+    "Para cancelar, abre Mis reservas y pulsa Cancelar reserva antes de que comience la cita. Es gratis con 24 horas o más de antelación; después se retiene el 25% del total. Para cambiar detalles, usa los mensajes de la aplicación.",
+    "如需取消，请在服务开始前打开“我的预约”并点击“取消预约”。距开始 24 小时及以上免费取消，之后扣除总额的 25%。如需修改详情，请使用应用内消息。",
   ],
   [
     "How are payments handled?",
@@ -1401,11 +1401,6 @@ export const translations = [
     "Cargo por cancelación del 25% del importe total.",
     "取消费为总额的 25%。",
   ],
-  [
-    "Late cancellation / no-show fee of 50% of the total amount.",
-    "Cargo del 50% por cancelación tardía o inasistencia.",
-    "临时取消或未到场费用为总额的 50%。",
-  ],
   ["Back to pros", "Volver a profesionales", "返回专家列表"],
   ["Message {name}", "Enviar mensaje a {name}", "给 {name} 发消息"],
   ["Processing…", "Procesando…", "处理中…"],
@@ -1797,11 +1792,6 @@ export const translations = [
     "已验证的客户评价",
   ],
   ["Select Date & Book", "Seleccionar fecha y reservar", "选择日期并预约"],
-  [
-    "Once the pro has arrived and work has started, the service and selected add-ons are non-refundable.",
-    "Una vez que el profesional haya llegado y comenzado el trabajo, el servicio y los adicionales seleccionados no son reembolsables.",
-    "专家到达并开始工作后，服务和所选附加服务不可退款。",
-  ],
   [
     "All communication & payment protection stay inside LifeCrew.",
     "Toda comunicación y protección de pago permanece dentro de LifeCrew.",
@@ -2446,6 +2436,136 @@ export const translations = [
     "Photo could not be saved. Please try again.",
     "No se pudo guardar la foto. Inténtalo de nuevo.",
     "照片无法保存，请重试。",
+  ],
+  [
+    "Cancel booking",
+    "Cancelar reserva",
+    "取消预约",
+  ],
+  [
+    "Cancel this booking?",
+    "¿Cancelar esta reserva?",
+    "确定取消此预约吗？",
+  ],
+  [
+    "Nothing has been charged.",
+    "No se ha cobrado nada.",
+    "尚未收取任何费用。",
+  ],
+  [
+    "Full refund: {refund}. No fee.",
+    "Reembolso completo: {refund}. Sin cargo.",
+    "全额退款：{refund}。不收费用。",
+  ],
+  [
+    "Less than 24 hours before the start: {fee} is kept and {refund} is refunded.",
+    "Faltan menos de 24 horas: se retienen {fee} y se reembolsan {refund}.",
+    "距开始不足 24 小时：扣除 {fee}，退还 {refund}。",
+  ],
+  [
+    "The customer gets a full refund of {refund}. This cancellation counts on your Pro record.",
+    "El cliente recibe un reembolso completo de {refund}. Esta cancelación cuenta en tu historial de profesional.",
+    "客户将获得 {refund} 全额退款。本次取消会计入您的专家记录。",
+  ],
+  [
+    "Keep booking",
+    "Conservar reserva",
+    "保留预约",
+  ],
+  [
+    "Confirm cancellation",
+    "Confirmar cancelación",
+    "确认取消",
+  ],
+  [
+    "Cancelling…",
+    "Cancelando…",
+    "正在取消…",
+  ],
+  [
+    "Retry refund",
+    "Reintentar reembolso",
+    "重试退款",
+  ],
+  [
+    "The refund has not gone through yet.",
+    "El reembolso aún no se ha completado.",
+    "退款尚未完成。",
+  ],
+  [
+    "Refunded: {amount}",
+    "Reembolsado: {amount}",
+    "已退款：{amount}",
+  ],
+  [
+    "Cancellation fee: {amount}",
+    "Cargo por cancelación: {amount}",
+    "取消费：{amount}",
+  ],
+  [
+    "Booking cancelled",
+    "Reserva cancelada",
+    "预约已取消",
+  ],
+  [
+    "The booking was cancelled.",
+    "La reserva fue cancelada.",
+    "预约已取消。",
+  ],
+  [
+    "Sign in required to cancel.",
+    "Inicia sesión para cancelar.",
+    "请登录后再取消。",
+  ],
+  [
+    "Could not cancel the booking.",
+    "No se pudo cancelar la reserva.",
+    "无法取消预约。",
+  ],
+  [
+    "The appointment has started. To report a problem, open a dispute.",
+    "La cita ya comenzó. Para informar un problema, abre una disputa.",
+    "服务时间已开始。如需反馈问题，请发起争议。",
+  ],
+  [
+    "The appointment has started. Open a dispute to report a problem.",
+    "La cita ya comenzó. Abre una disputa para informar un problema.",
+    "服务时间已开始。请发起争议以反馈问题。",
+  ],
+  [
+    "The refund amount changed. Review it and confirm again.",
+    "El importe del reembolso cambió. Revísalo y confirma de nuevo.",
+    "退款金额已变化，请核对后重新确认。",
+  ],
+  [
+    "Job completion was already confirmed. Open a dispute to report a problem.",
+    "La finalización ya fue confirmada. Abre una disputa para informar un problema.",
+    "服务完成已被确认。请发起争议以反馈问题。",
+  ],
+  [
+    "The booking is cancelled, but the refund could not be confirmed. Please retry the refund.",
+    "La reserva está cancelada, pero no se pudo confirmar el reembolso. Vuelve a intentarlo.",
+    "预约已取消，但退款未能确认，请重试退款。",
+  ],
+  [
+    "You can confirm this job on or after the service date.",
+    "Puedes confirmar este trabajo a partir de la fecha del servicio.",
+    "服务日期当天或之后才能确认完成。",
+  ],
+  [
+    "The customer already confirmed. Mark the job done to finish.",
+    "El cliente ya confirmó. Marca el trabajo como hecho para finalizar.",
+    "客户已确认。请标记完成以结束订单。",
+  ],
+  [
+    "Once the appointment has started it cannot be cancelled. Open a dispute to report a problem.",
+    "Una vez iniciada la cita no se puede cancelar. Abre una disputa para informar un problema.",
+    "服务时间开始后无法取消。如需反馈问题，请发起争议。",
+  ],
+  [
+    "If your Pro cancels, you get a full refund.",
+    "Si tu profesional cancela, recibes un reembolso completo.",
+    "如果专家取消，您将获得全额退款。",
   ],
 ] as const;
 

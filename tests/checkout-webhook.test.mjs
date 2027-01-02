@@ -15,6 +15,9 @@ const mocks = {
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier in mocks) return { url: `data:text/javascript,${encodeURIComponent(mocks[specifier])}`, shortCircuit: true };
+    if (specifier === '@/lib/cancellation-refunds') {
+      return { url: new URL('../lib/cancellation-refunds.ts', import.meta.url).href, shortCircuit: true };
+    }
     if (specifier === '@/lib/checkout-reconciliation') {
       return { url: new URL('../lib/checkout-reconciliation.ts', import.meta.url).href, shortCircuit: true };
     }

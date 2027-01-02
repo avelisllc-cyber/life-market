@@ -97,6 +97,7 @@ export interface BookingData {
   cancelledBy?: string;
   cancellationFee?: number;
   refundedAt?: string;
+  refundedAmount?: number;
   proCompletedAt?: string;
   customerCompletedAt?: string;
   completedAt?: string;
@@ -267,6 +268,7 @@ export function toLocalRow(row: Record<string, unknown>, index: number): Booking
     cancelledBy: row.cancelled_by ? String(row.cancelled_by) : undefined,
     cancellationFee: Number(row.cancellation_fee ?? 0),
     refundedAt: row.refunded_at ? String(row.refunded_at) : undefined,
+    refundedAmount: Number(row.refunded_amount ?? 0),
     proCompletedAt: row.pro_completed_at ? String(row.pro_completed_at) : undefined,
     customerCompletedAt: row.customer_completed_at ? String(row.customer_completed_at) : undefined,
     completedAt: row.completed_at ? String(row.completed_at) : undefined,
