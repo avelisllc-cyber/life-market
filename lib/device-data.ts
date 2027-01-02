@@ -5,8 +5,9 @@ const PREFIX = 'life-market-';
 const OWNER_KEY = 'life-market-data-owner';
 const PORTFOLIOS_KEY = 'life-market-pro-portfolios';
 // Kept after sign-out. A portfolio exists only on this device, and only the
-// account that added it can read it (see readOwnPortfolio).
-const KEPT_KEYS = new Set(['life-market-language', PORTFOLIOS_KEY]);
+// account that added it can read it (see readOwnPortfolio). Checklist ticks
+// that are not in the database yet are filed by account and sent only by it.
+const KEPT_KEYS = new Set(['life-market-language', PORTFOLIOS_KEY, 'life-market-checklist-sync']);
 
 type DeviceStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 

@@ -27,6 +27,7 @@ const files = {
   '@/lib/lifemarket/legal': '../lib/lifemarket/legal.ts',
   '@/lib/lifemarket/booking-display': '../lib/lifemarket/booking-display.ts',
   '@/lib/lifemarket/pro-bookings': '../lib/lifemarket/pro-bookings.ts',
+  '@/lib/lifemarket/checklist-sync': '../lib/lifemarket/checklist-sync.ts',
 };
 registerHooks({
   resolve(specifier, context, nextResolve) {

@@ -1727,6 +1727,11 @@ export const translations = [
     "消息已保存在此设备，但无法同步：{error}",
   ],
   [
+    "Checklist changes for {code} could not be saved to your account. They are kept on this device and will be tried again. {error}",
+    "No se pudieron guardar en tu cuenta los cambios de la lista de {code}. Se conservan en este dispositivo y se volverá a intentar. {error}",
+    "{code} 的清单更改无法保存到您的账户。更改保留在此设备上，稍后将重试。{error}",
+  ],
+  [
     "Review saved on this device, but could not sync: {error}",
     "La reseña se guardó en este dispositivo, pero no se pudo sincronizar: {error}",
     "评价已保存在此设备，但无法同步：{error}",

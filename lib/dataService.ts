@@ -14,6 +14,12 @@ import { maskContactDetails } from '@/lib/lifeMarket';
 import { BOOKING_COLUMNS, forPro, PRO_BOOKING_COLUMNS } from '@/lib/lifemarket/pro-bookings';
 import { isLegacyDemoBooking, isOwnPendingPaymentBooking, isResolvedBookingConflict, isProofNotification, SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
 import {
+  checklistSequence,
+  flushPendingChecklists,
+  queueOldChecklistMarks,
+  withPendingChecklists,
+} from '@/lib/lifemarket/checklist-sync';
+import {
   ALL_WEEKDAYS,
   type BlockedDate,
   type ProAvailability,
@@ -210,7 +216,16 @@ async function authenticatedContext() {
   if (!supabase) return null;
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session) return null;
+  // Every read of the database comes through here, so older ticks are queued
+  // before a database copy can replace the saved bookings.
+  queueOldChecklistMarks(data.session.user.id);
   return { supabase, userId: data.session.user.id, userEmail: data.session.user.email };
+}
+
+/** Sends the signed-in account's waiting checklist ticks. */
+export async function saveChecklists(): Promise<void> {
+  const context = await authenticatedContext();
+  if (context) await flushPendingChecklists(context.supabase, context.userId);
 }
 
 export function toLocalRow(row: Record<string, unknown>, index: number): BookingData {
@@ -343,6 +358,8 @@ function fromRemoteRow(row: BookingRecord, local: BookingData): BookingData {
   return {
     ...remote,
     messages: local.messages,
+    preChecklist: remote.preChecklist?.length ? remote.preChecklist : local.preChecklist,
+    postChecklist: remote.postChecklist?.length ? remote.postChecklist : local.postChecklist,
     customerEmail: local.customerEmail,
     savedAddressId: local.savedAddressId,
   };
@@ -443,6 +460,10 @@ export async function loadBookings(): Promise<DataServiceResult<BookingData[]>> 
 async function loadAuthenticatedBookings(
   context: NonNullable<Awaited<ReturnType<typeof authenticatedContext>>>
 ): Promise<DataServiceResult<BookingData[]>> {
+  const since = checklistSequence();
+  // Retries what is still waiting. The list does not have to wait for it,
+  // because waiting ticks are shown on top of it either way.
+  void flushPendingChecklists(context.supabase, context.userId).catch(() => null);
   const { data: customerRows, error: customerError } = await context.supabase
     .from('bookings')
     .select(BOOKING_COLUMNS)
@@ -492,7 +513,9 @@ async function loadAuthenticatedBookings(
   clearResolvedConflicts(context.userId, data);
   // Confirmed bookings must stay visible even when messages cannot be loaded
   // (RLS/column mismatch), so they are returned without messages.
-  if (messages.error) return { ok: true, data, mode: 'supabase' };
+  if (messages.error) {
+    return { ok: true, data: withPendingChecklists(context.userId, data, since), mode: 'supabase' };
+  }
   for (const booking of data) {
     booking.messages = (messages.data.get(booking.id ?? '') ?? []).map(toChatMessage);
   }
@@ -549,7 +572,7 @@ const hasUuidId = (booking: { id?: string | null }): boolean =>
   } catch {
     // Ignore cache cleanup failures.
   }
-  return { ok: true, data, mode: 'supabase' };
+  return { ok: true, data: withPendingChecklists(context.userId, data, since), mode: 'supabase' };
 }
 
 const PROOF_BUCKET = 'booking-proofs';
@@ -972,11 +995,6 @@ export async function saveBooking(
     pro_completed_at: booking.proCompletedAt ?? null,
     customer_completed_at: booking.customerCompletedAt ?? null,
     payment_receipt_sent_at: booking.paymentReceiptSentAt ?? null,
-    checklist_state: {
-      preChecklist: booking.preChecklist,
-      postChecklist: booking.postChecklist,
-      serviceProof: booking.serviceProof ?? {},
-    },
   };
   const insertFields = {
     code: booking.code,
@@ -1002,6 +1020,13 @@ export async function saveBooking(
     requires_cslb: booking.totalAmount >= 1000,
     legal_accepted_at: booking.legalAcceptedAt ?? null,
     legal_version: booking.legalVersion ?? null,
+    // Only a new booking writes the whole checklist. Later ticks are sent one
+    // by one (checklist-sync.ts), so an old device copy cannot replace them.
+    checklist_state: {
+      preChecklist: booking.preChecklist,
+      postChecklist: booking.postChecklist,
+      serviceProof: booking.serviceProof ?? {},
+    },
     ...mutableFields,
   };
 
@@ -1136,6 +1161,8 @@ export async function saveBooking(
     }
 
     setConflictSuppressed(false);
+    // A list requested before this write would bring the old values back.
+    bookingLoads.delete(userId);
     saveLocally();
     return { ok: true, mode: 'supabase' };
   }

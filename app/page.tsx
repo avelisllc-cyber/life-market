@@ -95,6 +95,7 @@ import {
   markRemoteNotificationsRead,
   readLocalBookings,
   saveBooking,
+  saveChecklists,
   saveCustomerReview,
   saveSavedAddress,
   saveNotification,
@@ -111,6 +112,14 @@ import {
   type BookingData,
   type DataServiceResult,
 } from "@/lib/dataService";
+import {
+  CHECKLIST_REJECTED_EVENT,
+  checklistSequence,
+  queueOldChecklistMarks,
+  recordChecklistMark,
+  withPendingChecklists,
+  type ChecklistRejection,
+} from "@/lib/lifemarket/checklist-sync";
 import {
   LA_AREA_MESSAGE,
   LA_NEIGHBORHOODS,
@@ -694,6 +703,7 @@ interface LocalBooking {
   baseAmount?: number;
   addOnsAmount?: number;
   platformFee?: number;
+  customerPlatformFee?: number;
   protectionFee?: number;
   proPayout?: number;
   commissionRate?: number;
@@ -797,6 +807,19 @@ function hydrateBookingList(
   );
 }
 
+// Keeps the messages of both lists. The server list is merged first, so its copy
+// of a message wins over the one saved on this device.
+function mergeMessages(
+  first: ChatMessage[],
+  later: ChatMessage[],
+): ChatMessage[] {
+  const known = new Set(first.map((message) => message.id));
+  return [...first, ...later.filter((message) => !known.has(message.id))].sort(
+    (left, right) =>
+      (Date.parse(left.createdAt) || 0) - (Date.parse(right.createdAt) || 0),
+  );
+}
+
 function mergeBookingLists(
   ...sources: Array<Array<BookingData | LocalBooking>>
 ): LocalBooking[] {
@@ -844,10 +867,7 @@ function mergeBookingLists(
               cslbNoticeAcknowledged:
                 booking.cslbNoticeAcknowledged ??
                 current.cslbNoticeAcknowledged,
-              messages:
-                booking.messages.length > 0
-                  ? booking.messages
-                  : current.messages,
+              messages: mergeMessages(current.messages, booking.messages),
               // Preserve hydrated signed-URL proofs: prefer an incoming proof that carries
               // a signed (http) URL, otherwise keep the existing non-empty proof so a
               // later source's empty/stale inline serviceProof can't clobber it.
@@ -919,6 +939,43 @@ function mergeVerifiedPayments(
       cancelledBy: paid.cancelledBy,
       cancellationFee: paid.cancellationFee,
       refundedAmount: paid.refundedAmount,
+    };
+  });
+}
+
+// Only the database changes these on a booking, so its value wins, empty too.
+const SERVER_FIELDS = [
+  "status", "date", "timeSlot", "alternateDate", "alternateTimeSlot",
+  "acceptedDate", "acceptedTimeSlot", "totalAmount", "baseAmount",
+  "addOnsAmount", "platformFee", "customerPlatformFee", "protectionFee",
+  "proPayout", "commissionRate", "commissionAmount", "proPayoutAmount",
+  "paymentMode", "paymentStatus", "pendingPayment", "holdExpiresAt",
+  "cancelledAt", "cancelledBy", "cancellationFee", "refundedAt",
+  "refundedAmount", "proCompletedAt", "customerCompletedAt", "completedAt",
+  "proofLockedAt", "paymentReceiptSentAt", "customerRating", "customerReview",
+] as const;
+
+// Bookings the database did not return stay as this device has them.
+function applyServerBookings(
+  merged: LocalBooking[],
+  server: BookingData[],
+): LocalBooking[] {
+  const byCode = new Map(server.map((booking) => [booking.code, booking]));
+  return merged.map((booking) => {
+    const saved = byCode.get(booking.code) as LocalBooking | undefined;
+    if (!saved) return booking;
+    return {
+      ...booking,
+      ...(Object.fromEntries(
+        SERVER_FIELDS.map((field) => [field, saved[field]]),
+      ) as Partial<LocalBooking>),
+      id: saved.id || booking.id,
+      preChecklist: saved.preChecklist?.length
+        ? saved.preChecklist
+        : booking.preChecklist,
+      postChecklist: saved.postChecklist?.length
+        ? saved.postChecklist
+        : booking.postChecklist,
     };
   });
 }
@@ -1814,69 +1871,36 @@ export default function HomePage() {
   const [bookings, setBookings] = useState<LocalBooking[]>([]);
   const [bookingsLoaded, setBookingsLoaded] = useState(false);
   const bookingsRef = useRef<LocalBooking[]>([]);
-  // Checklist toggles are optimistic and persisted through a per-booking debounce
-  // so rapid clicks coalesce and background sync cannot revert them before the
-  // Supabase write completes.
-  const checklistDirtyRef = useRef(new Set<string>());
-  const checklistSaveTimersRef = useRef(new Map<string, number>());
+  // Rapid ticks are sent together. Nothing is lost if the timer never fires,
+  // because a tick is saved on the device before it is sent.
+  const checklistTimerRef = useRef<number | null>(null);
   useEffect(() => {
-    const timers = checklistSaveTimersRef.current;
-    const dirty = checklistDirtyRef.current;
+    function showRejected(event: Event) {
+      const { codes, error } = (event as CustomEvent<ChecklistRejection>).detail;
+      setStatusMsg(
+        `Checklist changes for ${codes.join(", ")} could not be saved to your account. They are kept on this device and will be tried again. ${error}`,
+      );
+    }
+    window.addEventListener(CHECKLIST_REJECTED_EVENT, showRejected);
     return () => {
-      for (const timer of timers.values()) {
-        window.clearTimeout(timer);
-      }
-      timers.clear();
-      dirty.clear();
+      window.removeEventListener(CHECKLIST_REJECTED_EVENT, showRejected);
+      if (checklistTimerRef.current) window.clearTimeout(checklistTimerRef.current);
     };
   }, []);
 
-  // Background sync/reconcile must never overwrite a checklist the user has
-  // edited but not yet confirmed as persisted. Re-applies the in-memory (local)
-  // checklist for dirty bookings after any merge.
-  function reapplyLocalChecklists(merged: LocalBooking[]): LocalBooking[] {
-    if (checklistDirtyRef.current.size === 0) return merged;
-    const localById = new Map(
-      bookingsRef.current.map((booking) => [booking.code, booking]),
+  // The database's copy of each booking, then the ticks it does not have yet.
+  function withServerBookings(
+    merged: LocalBooking[],
+    server: BookingData[],
+    since: number,
+  ): LocalBooking[] {
+    return withPendingChecklists(
+      accountUserIdRef.current,
+      applyServerBookings(merged, server),
+      since,
     );
-    return merged.map((booking) => {
-      const local = localById.get(booking.code);
-      if (!local) return booking;
-      return {
-        ...booking,
-        preChecklist: local.preChecklist,
-        postChecklist: local.postChecklist,
-        // Preserve hydrated signed-URL proofs; only fall back to the local
-        // inline proof when the merged booking has no proof at all.
-        serviceProof: (() => {
-          const hasSigned =
-            Boolean(booking.serviceProof?.before?.dataUrl?.startsWith("http") ||
-              booking.serviceProof?.after?.dataUrl?.startsWith("http"));
-          if (hasSigned) return booking.serviceProof;
-          if (local.serviceProof && Object.keys(local.serviceProof).length > 0) {
-            return local.serviceProof;
-          }
-          return booking.serviceProof;
-        })(),
-      };
-    });
   }
 
-  async function persistChecklistSave(code: string) {
-    const booking = bookingsRef.current.find((item) => item.code === code);
-    if (!booking) return;
-    const result = await saveBooking(booking as unknown as BookingData);
-    if (result.ok) {
-      checklistDirtyRef.current.delete(code);
-      return;
-    }
-    // Keep the optimistic local state and surface the failure instead of
-    // silently reverting; the booking stays dirty so later syncs preserve it.
-    console.error(`Could not persist checklist for ${code}:`, result.error);
-    setStatusMsg(
-      `Could not save checklist changes for ${booking.code}. Your changes are kept on this device and will retry on the next sync.`,
-    );
-  }
   useEffect(() => {
     return scheduleCheckoutConfig(
       async (response, signal) => {
@@ -2322,6 +2346,7 @@ export default function HomePage() {
       accountUserIdRef.current = userId;
       if (userId) {
         scopeLocalBookingsToUser(userId, accountUserEmailRef.current);
+        queueOldChecklistMarks(userId);
       }
       verifiedResolvedCodesRef.current.clear();
       accountProIdsRef.current = [];
@@ -2976,6 +3001,8 @@ export default function HomePage() {
     let active = true;
     (async () => {
       try {
+        if (accountUserIdRef.current) queueOldChecklistMarks(accountUserIdRef.current);
+        const since = checklistSequence();
         // Fetch the pro's assigned bookings server-side (service role, bypasses
         // the client RLS subquery on public.pros) so the dashboard always shows
         // every job assigned to this pro, even if the client RLS/lookup hides them.
@@ -2995,7 +3022,7 @@ export default function HomePage() {
             readLocalBookings() as LocalBooking[],
           );
           if (!active) return;
-          commitBookings(reapplyLocalChecklists(merged), false);
+          commitBookings(withServerBookings(merged, providerLocal, since), false);
           return;
         }
         // Fallback to a direct authenticated query if the server route is unavailable.
@@ -3018,7 +3045,7 @@ export default function HomePage() {
           readLocalBookings() as LocalBooking[],
         );
         if (!active) return;
-        commitBookings(reapplyLocalChecklists(merged), false);
+        commitBookings(withServerBookings(merged, providerLocal, since), false);
       } catch (error) {
         if (typeof console !== "undefined") {
           console.error("[pro-provider-fallback] failed:", error);
@@ -3061,6 +3088,7 @@ export default function HomePage() {
               ),
             );
           }
+          const since = checklistSequence();
           const remote = await loadBookings();
           if (remote.ok && remote.mode === "supabase")
             clearResolvedConflictNotices(remote.data ?? [], true);
@@ -3072,12 +3100,12 @@ export default function HomePage() {
             remote.mode,
             bookingsRef.current,
           );
-          const merged = mergeVerifiedPayments(
-            mergeBookingLists(remote.data ?? [], local, current),
-            remote.data ?? [],
-          );
+          const merged = mergeBookingLists(remote.data ?? [], local, current);
           setBookingsMode(remote.mode);
-          const hydrated = reapplyLocalChecklists(merged);
+          const hydrated =
+            remote.mode === "supabase"
+              ? withServerBookings(merged, remote.data ?? [], since)
+              : mergeVerifiedPayments(merged, remote.data ?? []);
           restoreReviewsFromBookings(hydrated);
           commitBookings(hydrated, false);
           window.dispatchEvent(
@@ -3124,6 +3152,7 @@ export default function HomePage() {
       setNotificationNavigation(null);
       // Ensure the pro's assigned jobs are loaded into `bookings` (includes
       // provider bookings) before rendering the dashboard.
+      const since = checklistSequence();
       void loadBookings().then((result) => {
         if (result.ok && result.mode === "supabase") {
           const merged = mergeBookingLists(
@@ -3131,7 +3160,7 @@ export default function HomePage() {
             localBookingsForMode(result.mode, readLocalBookings() as LocalBooking[]),
             localBookingsForMode(result.mode, bookingsRef.current),
           );
-          commitBookings(reapplyLocalChecklists(merged), false);
+          commitBookings(withServerBookings(merged, result.data ?? [], since), false);
         }
       });
     }
@@ -3180,7 +3209,8 @@ export default function HomePage() {
           ...(detail.reconciledBookings ?? []).map((booking) => booking.code),
         ]);
         commitBookings(
-          reapplyLocalChecklists(
+          withPendingChecklists(
+            accountUserIdRef.current,
             mergeBookingLists(
               bookingsRef.current.filter(
                 (booking) => !replaced.has(booking.code),
@@ -3191,22 +3221,23 @@ export default function HomePage() {
           false,
         );
       }
+      const since = checklistSequence();
       void loadBookings()
         .then((result) => {
           if (result.ok && result.mode === "supabase")
             clearResolvedConflictNotices(result.data ?? [], true);
-          const merged = mergeVerifiedPayments(
-            mergeBookingLists(
-              result.data ?? [],
-              localBookingsForMode(
-                result.mode,
-                readLocalBookings() as LocalBooking[],
-              ),
-              localBookingsForMode(result.mode, bookingsRef.current),
-            ),
+          const merged = mergeBookingLists(
             result.data ?? [],
+            localBookingsForMode(
+              result.mode,
+              readLocalBookings() as LocalBooking[],
+            ),
+            localBookingsForMode(result.mode, bookingsRef.current),
           );
-          const guarded = reapplyLocalChecklists(merged);
+          const guarded =
+            result.mode === "supabase"
+              ? withServerBookings(merged, result.data ?? [], since)
+              : mergeVerifiedPayments(merged, result.data ?? []);
           setBookingsMode(result.mode);
           restoreReviewsFromBookings(guarded);
           commitBookings(guarded, false);
@@ -4348,7 +4379,6 @@ export default function HomePage() {
 
   async function updateBookingProof(code: string, serviceProof: ServiceProof): Promise<{ ok: boolean; error?: string }> {
     const booking = bookings.find((item) => item.code === code);
-    const isLocked = Boolean(booking && (booking as LocalBooking & { proofLockedAt?: string }).proofLockedAt);
     const canUpload = Boolean(
       booking?.id &&
       /^[0-9a-f-]{36}$/i.test(booking.id) &&
@@ -4361,7 +4391,6 @@ export default function HomePage() {
       if (errors.length > 0 && typeof console !== 'undefined') {
         console.warn('[proof] storage upload warnings:', errors.length);
       }
-      const hasStored = Boolean(proof.before || proof.after);
       // A new photo that failed to upload is not kept, so it never looks saved.
       const nextProof: ServiceProof = { ...serviceProof };
       for (const kind of ['before', 'after'] as const) {
@@ -4373,14 +4402,6 @@ export default function HomePage() {
           item.code === code ? { ...item, serviceProof: nextProof, proofStorageErrors: errors } : item,
         ),
       );
-      if (!isLocked && hasStored) {
-        // Keep the booking's inline checklist_state in sync with the storage-backed proof.
-        const changed = bookings.find((item) => item.code === code);
-        if (changed) {
-          const synced = { ...changed, serviceProof: nextProof } as unknown as BookingData;
-          void saveBooking(synced, false);
-        }
-      }
       return errors.length
         ? { ok: false, error: 'Photo could not be saved. Please try again.' }
         : { ok: true };
@@ -4447,18 +4468,14 @@ export default function HomePage() {
           }
         : booking,
     );
-    // Optimistic commit to in-memory + localStorage + React state without
-    // firing the full fire-and-forget save, so a background sync cannot clobber
-    // the toggle before persistence completes.
-    commitBookings(normalizeBookingIdentities(next), false);
-    checklistDirtyRef.current.add(code);
-    const existing = checklistSaveTimersRef.current.get(code);
-    if (existing) window.clearTimeout(existing);
-    const timer = window.setTimeout(() => {
-      checklistSaveTimersRef.current.delete(code);
-      void persistChecklistSave(code);
-    }, 400);
-    checklistSaveTimersRef.current.set(code, timer);
+    commitBookings(next, false);
+    const userId = accountUserIdRef.current;
+    const booking = next.find((item) => item.code === code);
+    const ticked = booking?.[phase].find((item) => item.id === itemId);
+    if (!isSupabaseConfigured || !userId || !booking || !ticked) return;
+    recordChecklistMark(userId, booking, phase, itemId, ticked.completed);
+    if (checklistTimerRef.current) window.clearTimeout(checklistTimerRef.current);
+    checklistTimerRef.current = window.setTimeout(() => void saveChecklists(), 400);
   }
 
   function openStorefront(pro: Provider) {
@@ -5147,6 +5164,14 @@ export default function HomePage() {
     const matched = prefixes.find(([prefix]) => message.startsWith(prefix));
     if (matched)
       return t(matched[1], { error: message.slice(matched[0].length) });
+    const checklist = message.match(
+      /^Checklist changes for (.+?) could not be saved to your account\. They are kept on this device and will be tried again\. ([\s\S]*)$/,
+    );
+    if (checklist)
+      return t(
+        "Checklist changes for {code} could not be saved to your account. They are kept on this device and will be tried again. {error}",
+        { code: checklist[1], error: checklist[2] },
+      );
     const selected = message.match(/^(.+) selected for your next booking\.$/);
     if (selected)
       return t("{label} selected for your next booking.", {
@@ -5287,10 +5312,10 @@ export default function HomePage() {
             // Merge the general bookings state with any provider bookings loaded
             // directly by the fallback effect, so the dashboard always shows the
             // pro's jobs even if the general load was stale/customer-only.
+            // The general list is newer, so it is merged last.
             const mergedBookings = mergeBookingLists(
-              bookings,
               proProviderBookings as unknown as LocalBooking[],
-              [],
+              bookings,
             );
             const dashboardBookings = mergedBookings.filter((booking) =>
               bookingsMode === "supabase"
