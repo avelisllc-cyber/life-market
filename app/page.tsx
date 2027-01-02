@@ -92,6 +92,8 @@ import {
   loadBookings,
   loadProAvailability,
   loadCustomerReviews,
+  loadPublicReviews,
+  type PublicReview,
   loadNotifications,
   loadSavedAddresses,
   deleteRemoteReadNotifications,
@@ -1869,6 +1871,15 @@ export default function HomePage() {
   } | null>(null);
   const [isBookingOpen, setIsBookingOpen] = useState(false);
   const [isStorefrontOpen, setIsStorefrontOpen] = useState(false);
+  // Reviews anyone may read. Null until loaded, and in preview mode (no database).
+  const [homeReviews, setHomeReviews] = useState<PublicReview[] | null>(null);
+  const [storefrontReviews, setStorefrontReviews] = useState<{
+    providerId: string;
+    reviews: PublicReview[];
+    failed: boolean;
+  } | null>(null);
+  // Changes after the customer sends a review, so the public lists load again.
+  const [reviewsVersion, setReviewsVersion] = useState(0);
   const [isBookingsOpen, setIsBookingsOpen] = useState(false);
   const [notificationNavigation, setNotificationNavigation] = useState<{
     metadata: Record<string, unknown>;
@@ -2754,6 +2765,33 @@ export default function HomePage() {
       block: alignTop ? "start" : "nearest",
     });
   }, [searchFocusRequest]);
+
+  useEffect(() => {
+    let active = true;
+    void loadPublicReviews({ limit: 3 }).then((result) => {
+      if (active && result.mode === "supabase") setHomeReviews(result.data ?? []);
+    });
+    return () => {
+      active = false;
+    };
+  }, [reviewsVersion]);
+
+  const storefrontProId = isStorefrontOpen ? selectedPro?.id : undefined;
+  useEffect(() => {
+    if (!storefrontProId) return;
+    let active = true;
+    void loadPublicReviews({ providerId: storefrontProId }).then((result) => {
+      if (!active || result.mode !== "supabase") return;
+      setStorefrontReviews({
+        providerId: storefrontProId,
+        reviews: result.data ?? [],
+        failed: !result.ok,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [storefrontProId, reviewsVersion]);
 
   useEffect(() => {
     async function loadProviders() {
@@ -4069,6 +4107,7 @@ export default function HomePage() {
         },
       );
       setStatusMsg("Thanks for sharing your review.");
+      setReviewsVersion((current) => current + 1);
     } catch {
       setStatusMsg("Could not submit your review.");
     } finally {
@@ -5091,16 +5130,24 @@ export default function HomePage() {
 
   const activeCategory =
     selectedCategory === "all" ? null : categoryById(selectedCategory);
-  const featuredReviews = customerReviews
+  const featuredReviews = (homeReviews ?? (isSupabaseConfigured ? [] : customerReviews))
     .filter(
       (review) =>
         Number.isInteger(review.rating) &&
         review.rating >= 1 &&
         review.rating <= 5 &&
-        review.text.trim() &&
-        review.service.trim(),
+        review.text.trim(),
     )
     .slice(0, 3);
+  const storefrontLoaded =
+    storefrontReviews && storefrontReviews.providerId === selectedPro?.id
+      ? storefrontReviews
+      : null;
+  const storefrontList: Array<Omit<ServiceReview, "service">> = !selectedPro
+    ? []
+    : isSupabaseConfigured
+      ? (storefrontLoaded?.reviews ?? [])
+      : reviewsFor(selectedPro, customerReviews);
   const hasActiveFilters =
     selectedCategory !== "all" ||
     Boolean(zipFilter) ||
@@ -7222,9 +7269,9 @@ onClick={async () => {
             </h2>
             {featuredReviews.length > 0 ? (
               <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {featuredReviews.map((review) => (
+                {featuredReviews.map((review, index) => (
                   <article
-                    key={review.id}
+                    key={`${review.providerId}-${index}`}
                     className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -7240,8 +7287,8 @@ onClick={async () => {
                           {"☆".repeat(5 - review.rating)}
                         </span>
                       </span>
-                      <span className="max-w-full rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 [overflow-wrap:anywhere]">
-                        {known(review.service)}
+                      <span className="text-xs font-semibold text-slate-500">
+                        {review.date}
                       </span>
                     </div>
                     <p className="mt-4 text-sm leading-6 text-slate-700 [overflow-wrap:anywhere]">
@@ -7651,16 +7698,19 @@ onClick={async () => {
                 <h3 className="font-bold text-slate-900">
                   {t("Verified Customer Reviews")}
                 </h3>
-                {reviewsFor(selectedPro, customerReviews).length === 0 && (
-                  <p className="mt-2 text-sm text-slate-500">
-                    {t("No written reviews are available here yet.")}
-                  </p>
-                )}
+                {storefrontList.length === 0 &&
+                  (!isSupabaseConfigured || storefrontLoaded) && (
+                    <p className="mt-2 text-sm text-slate-500">
+                      {storefrontLoaded?.failed
+                        ? t("Reviews could not be loaded. Please try again later.")
+                        : t("No written reviews are available here yet.")}
+                    </p>
+                  )}
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {reviewsFor(selectedPro, customerReviews).map(
+                  {storefrontList.map(
                     (review, index) => (
                       <article
-                        key={`${review.id || "storefront-review"}-${index}`}
+                        key={`storefront-review-${index}`}
                         className="rounded-2xl border border-slate-200 p-4"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -7676,7 +7726,7 @@ onClick={async () => {
                           </p>
                         </div>
                         <p className="mt-1 text-[11px] text-slate-500">
-                          {review.service} · {review.date} · Verified booking
+                          {review.date} · Verified booking
                         </p>
                         <p className="mt-2 text-sm leading-relaxed text-slate-700">
                           <BrandText text={review.text} />

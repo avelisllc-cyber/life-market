@@ -277,6 +277,51 @@ If Stripe is unavailable or a payment is in progress, the slot remains held
 until reconciliation succeeds; never manually release it without confirming
 the Stripe session cannot accept or complete a payment.
 
+## Public reviews and booking hold limits
+
+After Phase AM, run in this order, before deploying the code that uses them:
+
+1. `supabase/migrations/phase_ar_public_reviews.sql` — visitors and customers
+   see each Pro's reviews with first name, rating, text and month only.
+2. `supabase/migrations/phase_as_hold_sources.sql` — the connection limit for
+   unpaid booking holds.
+3. `supabase/checks/reviews_and_hold_limits.sql` — every PASS/FAIL row must say
+   PASS.
+
+Unpaid holds are limited per account (3 at once, 10 in 24 hours) and per
+internet connection across all accounts (5 at once and 20 in 24 hours; for one
+Pro, 3 at once and 6 in 24 hours). The connection limit does not apply to a
+customer who has paid for a booking before. The limits are in
+`lib/booking-limits.ts`.
+
+Also do both of these:
+
+- Keep the hold expiration job above running. An expired hold keeps its time
+  slot closed until that job releases it. Check with
+  `select jobname, schedule, active from cron.job where jobname = 'life-market-expire-holds';`.
+- In Supabase Authentication, keep **Confirm email** on and anonymous sign-ins
+  off, so accounts cannot be created without a real mailbox.
+
+### If the site is not hosted on Vercel
+
+The connection limit reads the customer's address from `x-vercel-forwarded-for`,
+which Vercel writes itself. Hosting is not decided yet. On another host, change
+`holdNetwork` in `lib/booking-limits.ts` before going live:
+
+- Read the header that your host or proxy **sets itself and overwrites**, for
+  example `cf-connecting-ip` (Cloudflare), or `x-real-ip` behind your own nginx
+  with `proxy_set_header X-Real-IP $remote_addr;`.
+- Never trust a header, or the first entry of `x-forwarded-for`, that a customer
+  can send unchanged: they could avoid the limit or block someone else.
+- The app server must be reachable only through that proxy.
+
+Until this is changed, the connection limit is not applied on another host (only
+the account limit), and a forged `x-vercel-forwarded-for` would be accepted
+there. The same change is needed if a proxy such as Cloudflare is put in front
+of Vercel, because Vercel then sees the proxy's address.
+
+Testing locally, there is no such header, so only the account limit applies.
+
 ## Auto-complete pending confirmations
 
 `/api/cron/auto-complete-confirmations` sweeps `bookings` in

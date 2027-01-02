@@ -14,7 +14,8 @@ import { checkoutReadiness } from '@/lib/checkout-readiness';
 import { losAngelesToday } from '@/lib/lifemarket/availability';
 import {
   countUnpaidHolds, HOLD_ENDED_MESSAGE, HOLD_LIMIT_MESSAGE, HOLD_RENEW_WINDOW_MS,
-  MAX_ACTIVE_HOLDS, MAX_UNPAID_PER_DAY, renewExpiredHold,
+  limitedNetwork, MAX_ACTIVE_HOLDS, MAX_UNPAID_PER_DAY, NETWORK_LIMIT_MESSAGE, networkLimitReached,
+  recordNetworkHold, renewExpiredHold,
 } from '@/lib/booking-limits';
 
 function holdExpiredReleasable(
@@ -219,8 +220,10 @@ export async function POST(request: NextRequest) {
       // customer, price) still matches: this is the customer's own abandoned
       // hold. Re-extend its hold so they can resume checkout on the same
       // booking instead of getting a spurious 409 or orphaning the slot.
-      const renewed = await renewExpiredHold(service, existing, auth.user.id);
+      const network = await limitedNetwork(service, request.headers, auth.user.id);
+      const renewed = await renewExpiredHold(service, existing, auth.user.id, network);
       if (renewed === 'limit') return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
+      if (renewed === 'network-limit') return NextResponse.json({ error: NETWORK_LIMIT_MESSAGE }, { status: 429 });
       if (renewed === 'gone') return NextResponse.json({ error: HOLD_ENDED_MESSAGE }, { status: 409 });
       if (renewed === 'failed') return NextResponse.json({ error: 'Could not refresh the expired hold. Please retry.' }, { status: 503 });
       booking = { ...existing, hold_expires_at: renewed.holdExpiresAt };
@@ -231,6 +234,10 @@ export async function POST(request: NextRequest) {
     if (!before) return NextResponse.json({ error: 'Could not check your unpaid bookings. Please retry.' }, { status: 503 });
     if (before.active >= MAX_ACTIVE_HOLDS || before.daily >= MAX_UNPAID_PER_DAY) {
       return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
+    }
+    const network = await limitedNetwork(service, request.headers, auth.user.id);
+    if (network && await networkLimitReached(service, network, providerId)) {
+      return NextResponse.json({ error: NETWORK_LIMIT_MESSAGE }, { status: 429 });
     }
     const { data: booked, error: availabilityError } = await service.rpc('get_pro_booked_slots', {
       p_pro_id: providerId, p_from: date, p_to: date,
@@ -270,12 +277,15 @@ export async function POST(request: NextRequest) {
     }
     // Count again now that the hold is written, so parallel requests cannot pass the limit.
     const after = await countUnpaidHolds(service, auth.user.id);
-    if (after && (after.active > MAX_ACTIVE_HOLDS || after.daily > MAX_UNPAID_PER_DAY)) {
+    const overAccount = !!after && (after.active > MAX_ACTIVE_HOLDS || after.daily > MAX_UNPAID_PER_DAY);
+    const overNetwork = !overAccount && !!network &&
+      await recordNetworkHold(service, network, created.id, providerId, 'new');
+    if (overAccount || overNetwork) {
       const { error: undoError } = await service.from('bookings')
         .update({ status: 'cancelled', cancelled_at: new Date().toISOString() })
         .eq('id', created.id).eq('status', 'pending_payment').eq('payment_status', 'pending');
       if (undoError) console.error('Could not cancel a booking hold over the limit:', undoError.message);
-      return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
+      return NextResponse.json({ error: overAccount ? HOLD_LIMIT_MESSAGE : NETWORK_LIMIT_MESSAGE }, { status: 429 });
     }
     booking = created;
   }

@@ -32,6 +32,14 @@ import {
   type ProAvailability,
 } from '@/lib/lifemarket/availability';
 
+export interface PublicReview {
+  providerId: string;
+  name: string;
+  rating: number;
+  date: string;
+  text: string;
+}
+
 export interface DataServiceResult<T = undefined> {
   ok: boolean;
   data?: T;
@@ -1530,6 +1538,42 @@ export async function loadCustomerReviews(): Promise<DataServiceResult<CustomerR
       year: 'numeric',
     }),
     service: String(row.service),
+    text: String(row.comment),
+  }));
+  return { ok: true, data: reviews, mode: 'supabase' };
+}
+
+/**
+ * Reviews anyone may read, also signed out: first name, rating, text and month.
+ * Newest first, for one Pro or for all. Mode 'local' means there is no database.
+ */
+export async function loadPublicReviews(
+  options: { providerId?: string; limit?: number } = {},
+): Promise<DataServiceResult<PublicReview[]>> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { ok: true, data: [], mode: 'local' };
+
+  let query = supabase
+    .from('reviews_public')
+    .select('provider_id, first_name, rating, comment, review_date')
+    .order('review_date', { ascending: false })
+    .limit(options.limit ?? 50);
+  if (options.providerId) query = query.eq('provider_id', options.providerId);
+  const { data, error } = await query;
+  if (error) {
+    console.error('Could not load public reviews:', error.message);
+    return { ok: false, data: [], error: error.message, mode: 'supabase' };
+  }
+  const reviews = (data ?? []).map((row) => ({
+    providerId: String(row.provider_id),
+    name: String(row.first_name),
+    rating: Number(row.rating),
+    // The date has no time, so read it as UTC to keep the month.
+    date: new Date(String(row.review_date)).toLocaleDateString('en-US', {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }),
     text: String(row.comment),
   }));
   return { ok: true, data: reviews, mode: 'supabase' };

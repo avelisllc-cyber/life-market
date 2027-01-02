@@ -36,8 +36,38 @@ const futureDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 1
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
 const ahead = (minutes) => new Date(Date.now() + minutes * 60000).toISOString();
 
+// The connection codes, joined to their booking like the real query.
+function holdSources(rows) {
+  const filters = [];
+  const query = {
+    select: () => query,
+    eq: (key, value) => { filters.push((row) => row[key] === value); return query; },
+    gte: (key, value) => { filters.push((row) => row[key] >= value); return query; },
+    upsert: async (row) => {
+      if (globalThis.limitTestNoSourceTable) return { error: { message: 'missing table' } };
+      if (!sources.some((item) => item.booking_id === row.booking_id && item.network_hash === row.network_hash)) {
+        sources.push({ created_at: new Date().toISOString(), ...row });
+      }
+      return { error: null };
+    },
+    then: (resolve, reject) => Promise.resolve(globalThis.limitTestNoSourceTable
+      ? { data: null, error: { message: 'missing table' } }
+      : {
+        data: sources.filter((row) => filters.every((filter) => filter(row)))
+          .map((row) => ({ bookings: rows.find((booking) => booking.id === row.booking_id) })),
+        error: null,
+      }).then(resolve, reject),
+  };
+  return query;
+}
+let sources = [];
+let customerId = 'customer-1';
+
 // A small stand-in for the bookings table.
 function world(rows) {
+  sources = [];
+  customerId = 'customer-1';
+  globalThis.limitTestNoSourceTable = false;
   globalThis.limitTestPublicClient = { from: () => ({
     select() { return this; }, eq() { return this; },
     async maybeSingle() {
@@ -45,7 +75,7 @@ function world(rows) {
     },
   }) };
   globalThis.limitTestService = {
-    auth: { getUser: async () => ({ data: { user: { id: 'customer-1' } }, error: null }) },
+    auth: { getUser: async () => ({ data: { user: { id: customerId } }, error: null }) },
     rpc: async () => ({ data: [], error: null }),
     from(table) {
       if (table === 'pros_public') {
@@ -54,6 +84,7 @@ function world(rows) {
           async maybeSingle() { return { data: globalThis.limitTestProGone ? null : { id: 'pro-1' }, error: null }; },
         };
       }
+      if (table === 'booking_hold_sources') return holdSources(rows);
       const filters = [];
       let patch = null;
       let added = null;
@@ -79,6 +110,7 @@ function world(rows) {
         is: (key, value) => { filters.push((row) => (row[key] ?? null) === value); return query; },
         maybeSingle: () => { single = true; return query; },
         single: () => { single = true; return query; },
+        limit: () => query,
         then: (resolve, reject) => Promise.resolve().then(run).then(resolve, reject),
       };
       return query;
@@ -263,4 +295,118 @@ test('a Pro never gets the customer email or Stripe fields, nor who an unpaid cu
   assert.equal(forPro({ ...row, status: 'cancelled' }, 'pro-user').customer_name, null);
   assert.equal(forPro({ ...row, status: 'confirmed', payment_status: 'paid' }, 'pro-user').customer_address, '1 Main St');
   assert.equal(forPro(row, 'customer-1').customer_name, 'Ana');
+});
+
+// ---- One connection, many accounts ----
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
+const HOME = '203.0.113.7';
+
+// A new account asks for a slot from the given connection.
+async function from(address, account, code, providerId = 'pro-1') {
+  customerId = account;
+  process.env.NEXT_PUBLIC_APP_URL = 'https://example.test';
+  const response = await reserve({
+    headers: new Headers({ Authorization: 'Bearer test-token', 'x-vercel-forwarded-for': address }),
+    json: async () => ({
+      bookingCode: code, providerId, hourlyRate: 50, hours: 2, addOns: [],
+      booking: { date: futureDate, timeSlot: 'morning', totalAmount: 105, legalAcknowledged: true },
+    }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+const heldRows = (rows) => rows.filter((row) => row.status === 'pending_payment');
+
+test('extra accounts on one connection cannot hold more than three slots of a Pro', async () => {
+  const rows = world([]);
+  for (const n of [1, 2, 3]) assert.equal((await from(HOME, `account-${n}`, `LM-${n}`)).status, 200);
+  const refused = await from(HOME, 'account-4', 'LM-4');
+  assert.equal(refused.status, 429);
+  assert.match(refused.body.error, /internet connection/);
+  assert.equal(rows.length, 3);
+  assert.equal((await from('198.51.100.9', 'neighbour', 'LM-5')).status, 200);
+});
+
+test('one connection may hold five slots at once across all Pros', async () => {
+  world([]);
+  const pros = ['pro-1', 'pro-1', 'pro-1', 'pro-2', 'pro-2'];
+  for (const [n, pro] of pros.entries()) {
+    assert.equal((await from(HOME, `account-${n}`, `LM-${n}`, pro)).status, 200);
+  }
+  assert.equal((await from(HOME, 'account-6', 'LM-6', 'pro-3')).status, 429);
+});
+
+test('daily connection limits: six per Pro and twenty in all', async () => {
+  const rows = world([]);
+  // Each hold is given up before the next one, so only the daily counts grow.
+  const attempt = async (n, pro) => {
+    const result = await from(HOME, `account-${n}`, `LM-${n}`, pro);
+    rows.forEach((row) => { row.status = 'cancelled'; });
+    return result.status;
+  };
+  for (let n = 0; n < 6; n++) assert.equal(await attempt(n, 'pro-1'), 200);
+  assert.equal(await attempt(6, 'pro-1'), 429);
+  for (let n = 7; n < 21; n++) assert.equal(await attempt(n, `pro-${2 + (n % 5)}`), 200, `attempt ${n}`);
+  assert.equal(await attempt(21, 'pro-9'), 429);
+});
+
+test('parallel requests from many accounts cannot pass the connection limit', async () => {
+  const rows = world([]);
+  // customerId is read when each request signs in, so give every request its own.
+  let next = 0;
+  globalThis.limitTestService.auth.getUser = async () => ({ data: { user: { id: `parallel-${next++}` } }, error: null });
+  await Promise.all([1, 2, 3, 4, 5, 6].map((n) => from(HOME, 'unused', `LM-${n}`)));
+  assert.ok(heldRows(rows).length <= 3, `${heldRows(rows).length} slots held`);
+});
+
+test('a customer who has paid before is not limited by a shared connection', async () => {
+  world([hold('LM-paid', { customer_id: 'regular', payment_status: 'paid', status: 'completed' })]);
+  for (const n of [1, 2, 3]) await from(HOME, `account-${n}`, `LM-${n}`);
+  assert.equal((await from(HOME, 'regular', 'LM-regular')).status, 200);
+});
+
+test('paid bookings free the connection again', async () => {
+  const rows = world([]);
+  for (const n of [1, 2, 3]) await from(HOME, `account-${n}`, `LM-${n}`);
+  rows.forEach((row) => Object.assign(row, { payment_status: 'paid', status: 'confirmed' }));
+  assert.equal((await from(HOME, 'account-4', 'LM-4')).status, 200);
+});
+
+test('IPv6 addresses of one line count as one connection', async () => {
+  world([]);
+  for (const n of [1, 2, 3]) {
+    assert.equal((await from(`2001:db8:1:2::${n}`, `account-${n}`, `LM-${n}`)).status, 200);
+  }
+  assert.equal((await from('2001:0db8:0001:0002:aaaa:bbbb:cccc:dddd', 'account-4', 'LM-4')).status, 429);
+  assert.equal((await from('2001:db8:1:3::1', 'account-5', 'LM-5')).status, 200);
+});
+
+test('only a one-way code is stored, and only when the address is known', async () => {
+  world([]);
+  await from(HOME, 'account-1', 'LM-1');
+  assert.equal(sources.length, 1);
+  assert.match(sources[0].network_hash, /^[0-9a-f]{64}$/);
+  world([]);
+  assert.equal((await from('not-an-address', 'account-1', 'LM-1')).status, 200);
+  assert.equal(sources.length, 0);
+});
+
+test('a missing connection table never blocks a booking', async () => {
+  const rows = world([]);
+  globalThis.limitTestNoSourceTable = true;
+  for (const n of [1, 2, 3, 4]) assert.equal((await from(HOME, `account-${n}`, `LM-${n}`)).status, 200);
+  assert.equal(heldRows(rows).length, 4);
+});
+
+test('renewing an expired hold also respects the connection limit', async () => {
+  const rows = world([]);
+  for (const n of [1, 2, 3]) await from(HOME, `account-${n}`, `LM-${n}`);
+  rows.push(expired({ provider_id: 'pro-1' }));
+  const refused = await from(HOME, 'customer-1', 'LM-again');
+  assert.equal(refused.status, 429);
+  assert.match(refused.body.error, /internet connection/);
+  assert.ok(Date.parse(rows.at(-1).hold_expires_at) < Date.now());
+
+  resumeWorld({});
+  assert.equal((await resume()).status, 200);
 });

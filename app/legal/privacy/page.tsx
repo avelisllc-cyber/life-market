@@ -30,6 +30,15 @@ export default function PrivacyPage() {
           document services, process or reconcile payments, prevent misuse, resolve disputes, and
           provide support.
         </p>
+        <p>
+          When you reserve a time slot, we may store a one-way code derived from your internet
+          (IP) address with that booking. We use it only to stop people from blocking Pro calendars
+          with unpaid reservations.
+        </p>
+        <p>
+          A review you write is shown publicly with your first name, rating, text, and month.
+          Your last name, email address, address, and booking details are not shown with it.
+        </p>
 
         <h2 className="text-lg font-bold text-slate-900">Pro identity verification</h2>
         <p>

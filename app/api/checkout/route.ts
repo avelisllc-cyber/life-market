@@ -12,7 +12,7 @@ import { cleanupBookingHolds } from '@/lib/booking-holds';
 import { losAngelesToday } from '@/lib/lifemarket/availability';
 import {
   ALREADY_PAID_MESSAGE, HOLD_ENDED_MESSAGE, HOLD_LIMIT_MESSAGE, HOLD_RENEW_WINDOW_MS,
-  PAYMENT_PROCESSING_MESSAGE, renewExpiredHold,
+  limitedNetwork, NETWORK_LIMIT_MESSAGE, PAYMENT_PROCESSING_MESSAGE, renewExpiredHold,
 } from '@/lib/booking-limits';
 
 export async function GET() {
@@ -122,8 +122,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not verify the booking.' }, { status: 503 });
     }
     if (!pro) return holdEnded();
-    const renewed = await renewExpiredHold(service, booking, auth.user.id);
+    const network = await limitedNetwork(service, request.headers, auth.user.id);
+    const renewed = await renewExpiredHold(service, booking, auth.user.id, network);
     if (renewed === 'limit') return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
+    if (renewed === 'network-limit') return NextResponse.json({ error: NETWORK_LIMIT_MESSAGE }, { status: 429 });
     if (renewed === 'gone') return holdEnded();
     if (renewed === 'failed') return NextResponse.json({ error: 'Could not refresh the expired hold. Please retry.' }, { status: 503 });
     booking.hold_expires_at = renewed.holdExpiresAt;

@@ -2364,6 +2364,8 @@ export const translations = [
   ["Your payment is being processed. Check My Bookings again in a few minutes.", "Estamos procesando tu pago. Vuelve a revisar Mis reservas en unos minutos.", "您的付款正在处理中，请几分钟后再查看“我的预订”。"],
   ["This booking is already paid. Reload the page to see it.", "Esta reserva ya está pagada. Recarga la página para verla.", "此预订已付款，请刷新页面查看。"],
   ["You have too many unpaid bookings. Finish paying for one, or try again later.", "Tienes demasiadas reservas sin pagar. Termina de pagar una o inténtalo más tarde.", "您有太多未付款的预订。请先完成其中一笔付款，或稍后再试。"],
+  ["There are too many unpaid bookings from your internet connection. Please try again later.", "Hay demasiadas reservas sin pagar desde tu conexión a internet. Inténtalo más tarde.", "您的网络连接下未付款的预订过多，请稍后再试。"],
+  ["Reviews could not be loaded. Please try again later.", "No se pudieron cargar las reseñas. Inténtalo más tarde.", "无法加载评价，请稍后再试。"],
   ["Your reservation time has ended. Please book again.", "El tiempo de tu reserva ha terminado. Vuelve a reservar.", "您的预订保留时间已结束，请重新预约。"],
   ["Get started", "Comenzar", "开始使用"],
   ["LifeCrew logo", "Logotipo de LifeCrew", "LifeCrew 标志"],
