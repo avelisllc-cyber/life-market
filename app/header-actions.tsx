@@ -77,6 +77,33 @@ export default function HeaderActions() {
     window.dispatchEvent(new CustomEvent('life-market:close-auth-modal'));
   }, []);
 
+  const [menuPathname, setMenuPathname] = useState(pathname);
+  if (menuPathname !== pathname) {
+    setMenuPathname(pathname);
+    setIsMenuOpen(false);
+  }
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const root = document.documentElement;
+    const { body } = document;
+    const previous = {
+      rootOverflow: root.style.overflow,
+      rootGutter: root.style.scrollbarGutter,
+      bodyOverflow: body.style.overflow,
+    };
+    // Reserve the scrollbar's width only if there is one, so nothing shifts sideways.
+    if (window.innerWidth > root.clientWidth) root.style.scrollbarGutter = 'stable';
+    root.style.overflow = 'hidden';
+    // `hidden` would turn body into a scroll container and unstick the header that holds the menu.
+    body.style.overflow = 'clip';
+    return () => {
+      root.style.overflow = previous.rootOverflow;
+      root.style.scrollbarGutter = previous.rootGutter;
+      body.style.overflow = previous.bodyOverflow;
+    };
+  }, [isMenuOpen]);
+
   useEffect(() => {
     let active = true;
     async function syncCount() {
@@ -297,7 +324,7 @@ export default function HeaderActions() {
         role="menu"
         aria-label={t('Main menu')}
         aria-hidden={!isMenuOpen}
-        className={`fixed right-0 max-md:top-[calc(64px+max(env(safe-area-inset-top,0px),8px))] md:top-[calc(68px+max(env(safe-area-inset-top,0px),28px))] z-50 max-md:h-[calc(100dvh-64px-max(env(safe-area-inset-top,0px),8px))] md:h-[calc(100dvh-68px-max(env(safe-area-inset-top,0px),28px))] w-full max-w-sm overflow-y-auto border-l border-slate-200 bg-white p-3 shadow-2xl transition-opacity duration-200 ${
+        className={`fixed right-0 max-md:top-[calc(64px+max(env(safe-area-inset-top,0px),8px))] md:top-[calc(68px+max(env(safe-area-inset-top,0px),28px))] z-50 max-md:h-[calc(100dvh-64px-max(env(safe-area-inset-top,0px),8px)-var(--mobile-nav-height))] md:h-[calc(100dvh-68px-max(env(safe-area-inset-top,0px),28px))] w-full max-w-sm overflow-y-auto overscroll-contain border-l border-slate-200 bg-white p-3 shadow-2xl transition-opacity duration-200 ${
           isMenuOpen ? 'visible opacity-100' : 'invisible pointer-events-none opacity-0'
         }`}
       >

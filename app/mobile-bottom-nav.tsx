@@ -1,42 +1,113 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
+import type { LottieHandle, LottieSvgProps } from 'lottie-react';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { loadBookings } from '@/lib/dataService';
 import { useLanguage } from './language-provider';
 import { isLegacyDemoBooking } from '@/lib/lifemarket/booking-display';
 
-type ActiveTab = 'home' | 'categories' | 'bookings' | 'saved' | 'menu';
+// lottie-web needs `document`, so it is kept out of the server render.
+const LottieSvg = dynamic(() => import('lottie-react').then((module) => module.LottieSvg as ComponentType<LottieSvgProps>), {
+  ssr: false,
+});
 
-const TAB_CLASS =
-  'relative flex min-h-[44px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold whitespace-nowrap transition-colors [touch-action:manipulation] [-webkit-tap-highlight-color:transparent]';
+type Tab = 'home' | 'categories' | 'bookings' | 'menu';
 
-function readSavedCount(): number {
-  try {
-    const value = JSON.parse(window.localStorage.getItem('life-market-saved-pros') ?? '[]');
-    return Array.isArray(value)
-      ? value.filter((item) => item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string').length
-      : 0;
-  } catch {
-    return 0;
-  }
+const ORANGE = '#FF7A00';
+const GREEN = '#16A34A';
+
+// Outlines share the 100x100 geometry of the matching files in public/lottie.
+type TranslationKey = Parameters<ReturnType<typeof useLanguage>['t']>[0];
+
+const TABS: Record<Tab, { label: TranslationKey; src: string; underline: string; outline: ReactNode }> = {
+  home: {
+    label: 'Home',
+    src: '/lottie/home.json',
+    underline: ORANGE,
+    outline: (
+      <>
+        <path d="M22 47 50 23l28 24v31H22Z" />
+        <rect x="41" y="57" width="18" height="21" rx="3" />
+      </>
+    ),
+  },
+  categories: {
+    label: 'Categories',
+    src: '/lottie/categories.json',
+    underline: GREEN,
+    outline: (
+      <>
+        <rect x="22" y="22" width="25" height="25" rx="6" />
+        <rect x="53" y="22" width="25" height="25" rx="6" />
+        <rect x="22" y="53" width="25" height="25" rx="6" />
+        <rect x="53" y="53" width="25" height="25" rx="6" />
+      </>
+    ),
+  },
+  bookings: {
+    label: 'Bookings',
+    src: '/lottie/bookings.json',
+    underline: ORANGE,
+    outline: (
+      <>
+        <rect x="22" y="27" width="56" height="52" rx="9" />
+        <path d="M24 42h52M36 19v14M64 19v14M38 59l8 9 17-16" />
+      </>
+    ),
+  },
+  menu: {
+    label: 'Menu',
+    src: '/lottie/menu.json',
+    underline: GREEN,
+    outline: <path d="M26 30h48M26 50h48M26 70h48" />,
+  },
+};
+
+const TAB_ORDER = Object.keys(TABS) as Tab[];
+
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+function subscribeReducedMotion(onChange: () => void) {
+  const query = window.matchMedia(REDUCED_MOTION_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
 }
 
-function Badge({ count, className }: { count: number; className: string }) {
-  if (count <= 0) return null;
+function OutlineIcon({ tab }: { tab: Tab }) {
   return (
-    <span className={`absolute right-1.5 top-1 inline-flex min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold text-white ${className}`}>
-      {count}
-    </span>
+    <svg aria-hidden="true" viewBox="0 0 100 100" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" className="h-full w-full">
+      {TABS[tab].outline}
+    </svg>
   );
 }
 
-function Icon({ children }: { children: ReactNode }) {
+// Mounted only while its tab is active, so every activation plays from the start.
+function ActiveIcon({ tab, reducedMotion }: { tab: Tab; reducedMotion: boolean }) {
+  const lottieRef = useRef<LottieHandle>(null);
+  const [isReady, setIsReady] = useState(false);
+
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
-      {children}
-    </svg>
+    <>
+      {!isReady && <OutlineIcon tab={tab} />}
+      <LottieSvg
+        key={String(reducedMotion)}
+        src={TABS[tab].src}
+        autoplay={!reducedMotion}
+        loop={false}
+        lottieRef={lottieRef}
+        subscriptions={{
+          ready: () => {
+            if (reducedMotion) lottieRef.current?.seek({ percent: 100 });
+            setIsReady(true);
+          },
+        }}
+        aria-hidden="true"
+        className="absolute inset-0"
+      />
+    </>
   );
 }
 
@@ -45,7 +116,11 @@ export default function MobileBottomNav() {
   const pathname = usePathname();
   const router = useRouter();
   const [activeCount, setActiveCount] = useState(0);
-  const [savedCount, setSavedCount] = useState(0);
+  const reducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    () => window.matchMedia(REDUCED_MOTION_QUERY).matches,
+    () => false
+  );
 
   useEffect(() => {
     let active = true;
@@ -84,29 +159,15 @@ export default function MobileBottomNav() {
     };
   }, []);
 
-  useEffect(() => {
-    function syncSaved() {
-      setSavedCount(readSavedCount());
-    }
-    syncSaved();
-    window.addEventListener('life-market:saved-pros-change', syncSaved);
-    window.addEventListener('storage', syncSaved);
-    return () => {
-      window.removeEventListener('life-market:saved-pros-change', syncSaved);
-      window.removeEventListener('storage', syncSaved);
-    };
-  }, []);
-
   // Single mutually exclusive source of truth for active styling.
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() => (pathname === '/saved' ? 'saved' : 'home'));
+  const [activeTab, setActiveTab] = useState<Exclude<Tab, 'menu'>>('home');
   // Mirrors the header drawer's open state; Menu highlight is driven only by this.
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   useEffect(() => {
-    const fallback: ActiveTab = pathname === '/saved' ? 'saved' : 'home';
     function onBookings(event: Event) {
       const open = Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open);
-      setActiveTab((prev) => (open ? 'bookings' : prev === 'bookings' ? fallback : prev));
+      setActiveTab((prev) => (open ? 'bookings' : prev === 'bookings' ? 'home' : prev));
     }
     function onMenu(event: Event) {
       setIsMenuOpen(Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open));
@@ -128,19 +189,11 @@ export default function MobileBottomNav() {
       window.removeEventListener('life-market:show-customer-section', onSection);
       window.removeEventListener('hashchange', onHash);
     };
-  }, [pathname]);
+  }, []);
 
-  // Route-derived: /saved always shows Saved; leaving /saved falls back to Home.
-  const currentTab: ActiveTab =
-    pathname === '/saved' ? 'saved' : activeTab === 'saved' ? 'home' : activeTab;
-  // Menu wins while open; other tabs are neutral until the drawer closes.
-  const isMenuActive = isMenuOpen;
-  const isTabActive = (tab: Exclude<ActiveTab, 'menu'>) => !isMenuOpen && currentTab === tab;
-  const onHome = isTabActive('home');
-  const onCategories = isTabActive('categories');
-  const onBookingsTab = isTabActive('bookings');
-  const onSaved = isTabActive('saved');
-  const onMenuTab = isMenuActive;
+  // Menu wins while open. Routes without a tab of their own (e.g. /saved) highlight nothing.
+  const currentTab: Tab | null = isMenuOpen ? 'menu' : pathname === '/' ? activeTab : null;
+  const currentIndex = currentTab ? TAB_ORDER.indexOf(currentTab) : -1;
 
   function goHome() {
     setActiveTab('home');
@@ -176,16 +229,6 @@ export default function MobileBottomNav() {
     }
   }
 
-  function goSaved() {
-    setActiveTab('saved');
-    setIsMenuOpen(false);
-    window.dispatchEvent(new CustomEvent('life-market:close-menu'));
-    window.dispatchEvent(new CustomEvent('life-market:close-bookings'));
-    window.dispatchEvent(new CustomEvent('life-market:close-pro-onboarding'));
-    window.dispatchEvent(new CustomEvent('life-market:close-admin-console'));
-    if (pathname !== '/saved') router.push('/saved');
-  }
-
   // Opening the Menu yields any open Bookings overlay so the drawer is not covered.
   function toggleMenu() {
     if (!isMenuOpen) {
@@ -194,50 +237,63 @@ export default function MobileBottomNav() {
     window.dispatchEvent(new CustomEvent('life-market:toggle-menu'));
   }
 
-  const tabClass = (isActive: boolean) =>
-    `${TAB_CLASS} ${isActive ? 'bg-emerald-600/12 text-emerald-700' : 'text-slate-500 hover:text-slate-800'}`;
-
+  const actions: Record<Tab, () => void> = {
+    home: goHome,
+    categories: goCategories,
+    bookings: goBookings,
+    menu: toggleMenu,
+  };
 
   return (
     <nav
       aria-label={t('Main menu')}
       data-mobile-bottom-nav
-      className="md:hidden fixed inset-x-0 bottom-0 left-0 right-0 z-[70] overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white px-2 pt-1.5 [-webkit-tap-highlight-color:transparent] pb-[calc(8px+env(safe-area-inset-bottom,0px))]"
+      className="md:hidden fixed inset-x-0 bottom-0 z-[70] h-[var(--mobile-nav-height)] rounded-t-2xl border-t border-slate-200 bg-white pt-1.5 [-webkit-tap-highlight-color:transparent] pb-[calc(8px+env(safe-area-inset-bottom,0px))] pl-[env(safe-area-inset-left,0px)] pr-[env(safe-area-inset-right,0px)]"
     >
-      <ul className="mx-auto flex max-w-md items-stretch justify-between gap-1">
-        <li className="flex flex-1">
-          <button type="button" onClick={goHome} aria-current={onHome ? 'page' : undefined} className={tabClass(onHome)}>
-            <Icon><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V20h14V9.5" /></Icon>
-            <span>{t('Home')}</span>
-          </button>
-        </li>
-        <li className="flex flex-1">
-          <button type="button" onClick={goCategories} aria-current={onCategories ? 'page' : undefined} className={tabClass(onCategories)}>
-            <Icon><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></Icon>
-            <span>{t('Categories')}</span>
-          </button>
-        </li>
-        <li className="flex flex-1">
-          <button type="button" onClick={goBookings} aria-current={onBookingsTab ? 'true' : undefined} className={tabClass(onBookingsTab)}>
-            <Icon><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4M16 3v4M4 10h16" /></Icon>
-            <span>{t('Bookings')}</span>
-            <Badge count={activeCount} className="bg-emerald-600" />
-          </button>
-        </li>
-        <li className="flex flex-1">
-          <button type="button" onClick={goSaved} aria-current={onSaved ? 'page' : undefined} className={tabClass(onSaved)}>
-            <Icon><path d="M12 20.5s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 8a4.2 4.2 0 0 1 7.5 2.5c0 5.4-7.5 10-7.5 10Z" /></Icon>
-            <span>{t('Saved')}</span>
-            <Badge count={savedCount} className="bg-rose-600" />
-          </button>
-        </li>
-        <li className="flex flex-1">
-          <button type="button" onClick={toggleMenu} aria-haspopup="menu" aria-expanded={onMenuTab} className={tabClass(onMenuTab)}>
-            <Icon><path d="M4 6.5h16M4 12h16M4 17.5h16" /></Icon>
-            <span>{t('Menu')}</span>
-          </button>
-        </li>
-      </ul>
+      <div className="relative mx-auto max-w-md">
+        <ul className="grid grid-cols-4">
+          {TAB_ORDER.map((tab) => {
+            const isActive = currentTab === tab;
+            return (
+              <li key={tab} className="flex min-w-0">
+                <button
+                  type="button"
+                  onClick={actions[tab]}
+                  aria-current={isActive && tab !== 'menu' ? (tab === 'bookings' ? 'true' : 'page') : undefined}
+                  aria-haspopup={tab === 'menu' ? 'menu' : undefined}
+                  aria-expanded={tab === 'menu' ? isMenuOpen : undefined}
+                  className={`flex min-h-[52px] w-full flex-col items-center justify-center gap-0.5 pb-1.5 text-[11px] whitespace-nowrap [touch-action:manipulation] ${
+                    isActive ? 'font-bold text-[#111111]' : 'font-medium text-[#8A8A8A]'
+                  }`}
+                >
+                  <span className="relative h-7 w-7">
+                    {isActive ? <ActiveIcon tab={tab} reducedMotion={reducedMotion} /> : <OutlineIcon tab={tab} />}
+                    {tab === 'bookings' && activeCount > 0 && (
+                      <span className="absolute -right-2 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-emerald-600 px-1 text-[9px] font-bold text-white">
+                        {activeCount}
+                      </span>
+                    )}
+                  </span>
+                  <span>{t(TABS[tab].label)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <span
+          aria-hidden="true"
+          data-nav-underline
+          className={`pointer-events-none absolute bottom-0 left-0 flex w-1/4 justify-center transition-[translate,opacity] duration-[250ms] ease-out motion-reduce:transition-none ${
+            currentTab ? 'opacity-100' : 'opacity-0'
+          }`}
+          style={{ translate: `${Math.max(currentIndex, 0) * 100}%` }}
+        >
+          <span
+            className="h-[3px] w-6 rounded-full transition-colors duration-[250ms] motion-reduce:transition-none"
+            style={{ backgroundColor: currentTab ? TABS[currentTab].underline : 'transparent' }}
+          />
+        </span>
+      </div>
     </nav>
   );
 }

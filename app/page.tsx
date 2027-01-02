@@ -211,6 +211,9 @@ const PROJECT_PHOTOS: ReadonlyArray<{ categoryId: CategoryId; src: string }> = [
   { categoryId: "handyman-tv", src: "/tv-mounting.jpg" },
 ];
 
+const MOBILE_CLEAR_BUTTON_CLASS =
+  "w-full rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-[#111111] transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 md:hidden";
+
 const CATEGORY_GLYPHS: Record<CategoryId, string> = {
   "home-cleaning":
     "M10 13h7l2 3v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-9a4 4 0 0 1 4-4ZM10 13V9h6v4M10 9V6h6l3 2-3 1M9 19h7M24 5v5m-2.5-2.5h5M25 14v3m-1.5-1.5h3",
@@ -2698,15 +2701,16 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!searchFocusRequest) return;
-    searchInputRef.current?.focus({ preventScroll: true });
-    const target = searchFocusRequest.alignTop
-      ? searchSectionRef.current
-      : searchInputRef.current;
+    // No auto-focus on mobile: the on-screen keyboard would cover the card's buttons.
+    const isMobile = window.matchMedia("(max-width: 767.98px)").matches;
+    if (!isMobile) searchInputRef.current?.focus({ preventScroll: true });
+    const alignTop = isMobile || searchFocusRequest.alignTop;
+    const target = alignTop ? searchSectionRef.current : searchInputRef.current;
     target?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "instant"
         : "smooth",
-      block: searchFocusRequest.alignTop ? "start" : "nearest",
+      block: alignTop ? "start" : "nearest",
     });
   }, [searchFocusRequest]);
 
@@ -6256,7 +6260,7 @@ onClick={async () => {
                 <button
                   type="button"
                   onClick={clearSearchFilters}
-                  className="shrink-0 max-sm:shrink-0 whitespace-nowrap rounded-full border border-orange-600 bg-orange-500 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 focus-visible:ring-offset-2"
+                  className="max-md:hidden shrink-0 max-sm:shrink-0 whitespace-nowrap rounded-full border border-orange-600 bg-orange-500 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 focus-visible:ring-offset-2"
                 >
                   {t("Clear filters")}
                 </button>
@@ -6392,6 +6396,13 @@ onClick={async () => {
                   >
                     {t("Show Matching Pros")}
                   </button>
+                  <button
+                    type="button"
+                    onClick={clearSearchFilters}
+                    className={MOBILE_CLEAR_BUTTON_CLASS}
+                  >
+                    {t("Clear filters")}
+                  </button>
                 </div>
                 {searchNotice && (
                   <p
@@ -6403,6 +6414,15 @@ onClick={async () => {
                   </p>
                 )}
               </form>
+            )}
+            {!activeCategory && hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearSearchFilters}
+                className={`mt-5 ${MOBILE_CLEAR_BUTTON_CLASS}`}
+              >
+                {t("Clear filters")}
+              </button>
             )}
           </section>
 

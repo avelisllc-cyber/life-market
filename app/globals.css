@@ -3,6 +3,7 @@
 :root {
   --background: #f8fafc;
   --foreground: #0f172a;
+  --mobile-nav-height: calc(68px + env(safe-area-inset-bottom, 0px));
 }
 
 @theme inline {
