@@ -1052,6 +1052,17 @@ export const translations = [
   ["Replace image", "Reemplazar imagen", "更换图片"],
   ["Upload or take photo", "Subir o tomar una foto", "上传或拍摄照片"],
   ["Attach image", "Adjuntar imagen", "添加图片"],
+  [
+    "Only JPEG, PNG, WEBP or GIF photos can be added.",
+    "Solo se pueden añadir fotos JPEG, PNG, WEBP o GIF.",
+    "只能添加 JPEG、PNG、WEBP 或 GIF 图片。",
+  ],
+  [
+    "Only the person who uploaded this photo can change it, and only until the job is completed.",
+    "Solo la persona que subió esta foto puede cambiarla, y solo hasta que se complete el trabajo.",
+    "只有上传此照片的人可以修改，且仅限任务完成之前。",
+  ],
+  ["Preview unavailable.", "Vista previa no disponible.", "无法预览。"],
   ["Choose an image file.", "Elige un archivo de imagen.", "请选择图片文件。"],
   [
     "Images must be 5 MB or smaller.",

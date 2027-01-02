@@ -9,6 +9,9 @@ const mocks = {
 };
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === '@/lib/lifemarket/photo-storage') {
+      return { url: new URL('../lib/lifemarket/photo-storage.ts', import.meta.url).href, shortCircuit: true };
+    }
     if (specifier === '@/lib/lifemarket/booking-display' || specifier === '@/lib/lifemarket/pro-bookings' ||
         specifier === '@/lib/lifemarket/checklist-sync') {
       return { url: new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, shortCircuit: true };
@@ -123,4 +126,38 @@ test('the badge count uses this account\'s saved bookings when the database cann
   ]) } };
   database({ bookings: [], bookingError: { message: 'unavailable' } });
   assert.equal(await countActiveBookings(), 1);
+});
+
+const { sendMessage } = await import('../lib/dataService.ts');
+
+test('a sent photo goes to private storage and the message keeps only its path', async () => {
+  const uploads = [];
+  const inserted = [];
+  let uploadError = null;
+  globalThis.messageTestClient = {
+    auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
+    storage: { from: (bucket) => ({ upload: async (path) => { uploads.push([bucket, path]); return { error: uploadError }; } }) },
+    from: (table) => {
+      const query = {
+        select: () => query,
+        eq: () => query,
+        maybeSingle: async () => ({ data: { id: 'id-1' }, error: null }),
+        insert: async (row) => { inserted.push([table, row]); return { error: null }; },
+      };
+      return query;
+    },
+  };
+  const photo = { id: 'a', fileName: 'a.jpg', mimeType: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,aGVsbG8=' };
+  const messageId = '12345678-1234-4123-8123-123456789012';
+
+  assert.equal((await sendMessage('LM-1', 'customer', 'hi', false, [photo], messageId)).ok, true);
+  assert.deepEqual(uploads, [['booking-chat-photos', `bookings/id-1/${messageId}/0.jpg`]]);
+  assert.deepEqual(inserted[0][1].attachments,
+    [{ id: 'a', fileName: 'a.jpg', mimeType: 'image/jpeg', path: `bookings/id-1/${messageId}/0.jpg` }]);
+
+  // A failed upload sends nothing, so no message points at a missing photo.
+  uploadError = { message: 'offline' };
+  assert.deepEqual(await sendMessage('LM-1', 'customer', 'hi', false, [photo], messageId),
+    { ok: false, error: 'offline', mode: 'local' });
+  assert.equal(inserted.length, 1);
 });

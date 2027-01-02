@@ -81,8 +81,13 @@ import {
   ImageLightbox,
   ImagePicker,
   MessageBubbles,
+  PrivatePhoto,
   MessageComposer,
 } from "./media-ui";
+import {
+  PORTFOLIO_PHOTO_BUCKET,
+  normalizePortfolio,
+} from "@/lib/lifemarket/photo-storage";
 import {
   loadBookings,
   loadProAvailability,
@@ -109,6 +114,9 @@ import {
   normalizeStoragePath,
   toLocalRow,
   uploadBookingProof,
+  removeBookingProof,
+  saveProofCaption,
+  withoutPhotoText,
   type BookingData,
   type DataServiceResult,
 } from "@/lib/dataService";
@@ -700,6 +708,7 @@ interface LocalBooking {
   legalVersion?: string;
   cslbLicenseNumber?: string;
   serviceProof?: ServiceProof;
+  proofsFromServer?: boolean;
   baseAmount?: number;
   addOnsAmount?: number;
   platformFee?: number;
@@ -970,6 +979,9 @@ function applyServerBookings(
         SERVER_FIELDS.map((field) => [field, saved[field]]),
       ) as Partial<LocalBooking>),
       id: saved.id || booking.id,
+      serviceProof: saved.proofsFromServer
+        ? saved.serviceProof
+        : booking.serviceProof,
       preChecklist: saved.preChecklist?.length
         ? saved.preChecklist
         : booking.preChecklist,
@@ -1726,7 +1738,7 @@ function normalizeDbProvider(row: DbProviderRow): Provider {
     background_check_status: row.background_check_status ?? null,
     background_check_checked_at: row.background_check_checked_at ?? null,
     insured: row.insurance_verified ?? false,
-    portfolio: row.portfolio ?? [],
+    portfolio: normalizePortfolio(row.portfolio),
   };
 }
 
@@ -4137,7 +4149,7 @@ export default function HomePage() {
                     console.warn('[proof] completion sign failed', phase.kind, phase.error);
                   }
                 }
-                if (phase.url) merged[phase.kind] = { dataUrl: phase.url, caption: merged[phase.kind]?.caption ?? '', updatedAt: new Date().toISOString() };
+                if (phase.url) merged[phase.kind] = result.proof[phase.kind];
               }
               return {
                 ...item,
@@ -4329,7 +4341,7 @@ export default function HomePage() {
       const file = new File([blob], `${kind}.${blob.type.split('/')[1] ?? 'jpg'}`, {
         type: blob.type || 'image/jpeg',
       });
-      const result = await uploadBookingProof(bookingId, kind, file, uploadedBy);
+      const result = await uploadBookingProof(bookingId, kind, file, uploadedBy, photo.caption);
       if (!result.ok && !firstError) firstError = result.error;
     }
     return firstError ? { ok: false, error: firstError } : { ok: true };
@@ -4355,7 +4367,7 @@ export default function HomePage() {
       const file = new File([blob], `${kind}.${blob.type.split('/')[1] ?? 'jpg'}`, {
         type: blob.type || 'image/jpeg',
       });
-      const uploaded = await uploadBookingProof(bookingId, kind, file, uploadedBy);
+      const uploaded = await uploadBookingProof(bookingId, kind, file, uploadedBy, photo.caption);
       if (!uploaded.ok) {
         errors.push(`${kind}: ${uploaded.error}`);
         continue;
@@ -4368,7 +4380,13 @@ export default function HomePage() {
           .from('booking-proofs')
           .createSignedUrl(signInput, 60 * 60);
         if (data?.signedUrl) {
-          proof[kind] = { dataUrl: data.signedUrl, caption: photo.caption, updatedAt: new Date().toISOString() };
+          proof[kind] = {
+            dataUrl: data.signedUrl,
+            path: signInput,
+            uploadedBy,
+            caption: photo.caption,
+            updatedAt: new Date().toISOString(),
+          };
           continue;
         }
       }
@@ -4398,7 +4416,7 @@ export default function HomePage() {
         else if (nextProof[kind]?.dataUrl?.startsWith('data:')) nextProof[kind] = booking.serviceProof?.[kind];
       }
       persistBookings(
-        bookings.map((item) =>
+        bookingsRef.current.map((item) =>
           item.code === code ? { ...item, serviceProof: nextProof, proofStorageErrors: errors } : item,
         ),
       );
@@ -4416,6 +4434,53 @@ export default function HomePage() {
     if (!changed) return { ok: true };
     const result = await saveBooking(changed as unknown as BookingData);
     if (!result.ok) return { ok: false, error: result.error };
+    return { ok: true };
+  }
+
+  function showProof(
+    code: string,
+    kind: "before" | "after",
+    photo: ServiceProof["before"],
+  ) {
+    commitBookings(
+      bookingsRef.current.map((item) =>
+        item.code === code
+          ? { ...item, serviceProof: { ...item.serviceProof, [kind]: photo } }
+          : item,
+      ),
+    );
+  }
+
+  // A stored photo is changed in the database first. It enforces who may do it.
+  async function removeProofPhoto(code: string, kind: "before" | "after") {
+    const booking = bookingsRef.current.find((item) => item.code === code);
+    if (!booking?.serviceProof?.[kind]) return { ok: true };
+    if (booking.serviceProof[kind]?.path && booking.id) {
+      const removed = await removeBookingProof(booking.id, kind);
+      if (!removed.ok) return removed;
+      // The other person's earlier photo may be underneath.
+      const stored = await fetchBookingProofSignedUrls(booking.id);
+      showProof(code, kind, stored.proof[kind]);
+      return { ok: true };
+    }
+    showProof(code, kind, undefined);
+    return { ok: true };
+  }
+
+  async function captionProofPhoto(
+    code: string,
+    kind: "before" | "after",
+    caption: string,
+  ) {
+    const booking = bookingsRef.current.find((item) => item.code === code);
+    const photo = booking?.serviceProof?.[kind];
+    if (!booking || !photo) return { ok: true };
+    const safeCaption = maskContactDetails(caption).value;
+    if (photo.path && booking.id) {
+      const saved = await saveProofCaption(booking.id, photo.path, safeCaption);
+      if (!saved.ok) return saved;
+    }
+    showProof(code, kind, { ...photo, caption: safeCaption });
     return { ok: true };
   }
 
@@ -4574,7 +4639,7 @@ export default function HomePage() {
           checklistState: {
             preChecklist: booking.preChecklist,
             postChecklist: booking.postChecklist,
-            serviceProof: booking.serviceProof,
+            serviceProof: withoutPhotoText(booking.serviceProof),
           },
         },
       }),
@@ -6064,6 +6129,13 @@ onClick={async () => {
                               onChange={(proof) =>
                                 updateBookingProof(booking.code, proof)
                               }
+                              onRemove={(kind) =>
+                                removeProofPhoto(booking.code, kind)
+                              }
+                              onCaption={(kind, caption) =>
+                                captionProofPhoto(booking.code, kind, caption)
+                              }
+                              currentUserId={accountUserId}
                               onPreview={setImagePreview}
                               locked={Boolean((booking as LocalBooking & { proofLockedAt?: string }).proofLockedAt)}
                             />
@@ -6205,23 +6277,18 @@ onClick={async () => {
                                 key={`${item.id || "dashboard-portfolio"}-${index}`}
                                 className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
                               >
-                                <button
-                                  type="button"
-                                  className="block w-full"
-                                  onClick={() =>
-                                    setImagePreview(item.imageDataUrl)
-                                  }
-                                  aria-label={`Preview ${item.caption}`}
-                                >
-                                  <Image
-                                    src={item.imageDataUrl}
-                                    alt={item.caption}
-                                    width={480}
-                                    height={315}
-                                    unoptimized
-                                    className="aspect-[3/2] w-full object-cover"
-                                  />
-                                </button>
+                                <PrivatePhoto
+                                  bucket={PORTFOLIO_PHOTO_BUCKET}
+                                  dataUrl={item.imageDataUrl}
+                                  path={item.path}
+                                  alt={item.caption}
+                                  label={`Preview ${item.caption}`}
+                                  onPreview={setImagePreview}
+                                  width={480}
+                                  height={315}
+                                  buttonClassName="block w-full"
+                                  className="aspect-[3/2] w-full object-cover"
+                                />
                                 <div className="p-2 [overflow-wrap:anywhere]">
                                   {SAMPLE_PORTFOLIO.some(
                                     (sample) =>
@@ -7545,20 +7612,17 @@ onClick={async () => {
                         key={`${item.id || "portfolio"}-${index}`}
                         className="overflow-hidden rounded-2xl border border-slate-200"
                       >
-                        <button
-                          type="button"
-                          className="block w-full"
-                          onClick={() => setImagePreview(item.imageDataUrl)}
-                        >
-                          <Image
-                            src={item.imageDataUrl}
-                            alt={item.caption}
-                            width={640}
-                            height={420}
-                            unoptimized
-                            className="h-48 w-full object-cover"
-                          />
-                        </button>
+                        <PrivatePhoto
+                          bucket={PORTFOLIO_PHOTO_BUCKET}
+                          dataUrl={item.imageDataUrl}
+                          path={item.path}
+                          alt={item.caption}
+                          onPreview={setImagePreview}
+                          width={640}
+                          height={420}
+                          buttonClassName="block w-full"
+                          className="h-48 w-full object-cover"
+                        />
                         <div className="p-3 [overflow-wrap:anywhere]">
                           {SAMPLE_PORTFOLIO.some(
                             (sample) =>
@@ -8323,6 +8387,13 @@ onClick={async () => {
                             onChange={(proof) =>
                               updateBookingProof(booking.code, proof)
                             }
+                            onRemove={(kind) =>
+                              removeProofPhoto(booking.code, kind)
+                            }
+                            onCaption={(kind, caption) =>
+                              captionProofPhoto(booking.code, kind, caption)
+                            }
+                            currentUserId={accountUserId}
                             onPreview={setImagePreview}
                             locked={Boolean((booking as LocalBooking & { proofLockedAt?: string }).proofLockedAt)}
                           />

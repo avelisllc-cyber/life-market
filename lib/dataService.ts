@@ -11,6 +11,13 @@ import type {
   ServiceProof,
 } from '@/lib/lifeMarket';
 import { maskContactDetails } from '@/lib/lifeMarket';
+import {
+  CHAT_PHOTO_BUCKET,
+  chatPhotoPath,
+  normalizeAttachments,
+  readPhotoForUpload,
+  uploadPrivatePhoto,
+} from '@/lib/lifemarket/photo-storage';
 import { BOOKING_COLUMNS, forPro, PRO_BOOKING_COLUMNS } from '@/lib/lifemarket/pro-bookings';
 import { isLegacyDemoBooking, isOwnPendingPaymentBooking, isResolvedBookingConflict, isProofNotification, SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
 import {
@@ -77,6 +84,8 @@ export interface BookingData {
   legalAcceptedAt?: string;
   legalVersion?: string;
   serviceProof?: ServiceProof;
+  /** True when `serviceProof` was just read in full from the database. */
+  proofsFromServer?: boolean;
   proofLockedAt?: string;
   customerName?: string;
   customerEmail?: string;
@@ -433,9 +442,7 @@ function toChatMessage(row: BookingRecord): ChatMessage {
     id: String(row.id),
     sender: row.sender_role === 'pro' ? 'pro' : 'customer',
     text: safeText.value,
-    attachments: Array.isArray(row.attachments)
-      ? row.attachments as ImageAttachment[]
-      : [],
+    attachments: normalizeAttachments(row.attachments),
     createdAt: String(row.created_at ?? ''),
     hasMaskedContact: Boolean(row.has_masked_contact) || safeText.wasFiltered,
   };
@@ -539,17 +546,11 @@ const hasUuidId = (booking: { id?: string | null }): boolean =>
             }
             proofErrors.push(`${booking.code}:${phase.kind}: ${phase.error}`);
           }
-          if (phase.url) {
-            booking.serviceProof = {
-              ...booking.serviceProof,
-              [phase.kind]: {
-                dataUrl: phase.url,
-                caption: booking.serviceProof?.[phase.kind]?.caption ?? '',
-                updatedAt: booking.serviceProof?.[phase.kind]?.updatedAt ?? new Date().toISOString(),
-              },
-            };
-          }
         }
+        // Proofs saved on the booking row itself come from before storage was used.
+        booking.serviceProof = { ...booking.serviceProof, ...result.proof };
+        // The database answered in full, so a photo it no longer has is gone.
+        booking.proofsFromServer = result.complete;
       }),
   );
   if (proofErrors.length > 0 && typeof console !== 'undefined') {
@@ -564,7 +565,7 @@ const hasUuidId = (booking: { id?: string | null }): boolean =>
         const local = readLocalBookings();
         const merged = local.map((b) => {
           const remote = hydrated.find((r) => r.code === b.code);
-          return remote ? { ...b, serviceProof: remote.serviceProof ?? b.serviceProof } : b;
+          return remote?.proofsFromServer ? { ...b, serviceProof: remote.serviceProof } : b;
         });
         if (merged.some((b, idx) => b !== local[idx])) writeLocalBookings(merged, false);
       }
@@ -576,6 +577,12 @@ const hasUuidId = (booking: { id?: string | null }): boolean =>
 }
 
 const PROOF_BUCKET = 'booking-proofs';
+
+/** Proof photos live in private storage, so their text is never sent to a booking row. */
+export function withoutPhotoText(proof: ServiceProof | undefined): ServiceProof {
+  return Object.fromEntries(Object.entries(proof ?? {})
+    .filter(([, photo]) => photo && !photo.dataUrl?.startsWith('data:')));
+}
 
 function uuid(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -597,6 +604,7 @@ export async function uploadBookingProof(
   kind: 'before' | 'after',
   file: File,
   uploadedBy: string,
+  caption = '',
 ): Promise<ProofUploadResult> {
   const supabase = getSupabaseClient();
   if (!supabase) return { ok: false, error: 'Storage is unavailable.' };
@@ -621,6 +629,7 @@ export async function uploadBookingProof(
       kind,
       storage_path: storedKey,
       uploaded_by: uploadedBy,
+      caption: storedCaption(caption),
     });
   if (insertError) {
     await supabase.storage.from(PROOF_BUCKET).remove([storedKey]);
@@ -629,11 +638,61 @@ export async function uploadBookingProof(
   return { ok: true, storagePath: storedKey };
 }
 
+export const PROOF_OWNER_MESSAGE =
+  'Only the person who uploaded this photo can change it, and only until the job is completed.';
+
+function storedCaption(caption: string): string {
+  return maskContactDetails(caption).value.slice(0, 300);
+}
+
+type ProofChange = { ok: true } | { ok: false; error: string };
+
+/** The database decides who may change a proof. No changed row means it refused. */
+export async function saveProofCaption(
+  bookingId: string,
+  storagePath: string,
+  caption: string,
+): Promise<ProofChange> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { ok: false, error: 'Storage is unavailable.' };
+  const { data, error } = await supabase
+    .from('booking_proofs')
+    .update({ caption: storedCaption(caption) })
+    .eq('booking_id', bookingId)
+    .eq('storage_path', storagePath)
+    .select('id');
+  if (error) return { ok: false, error: error.message };
+  return data?.length ? { ok: true } : { ok: false, error: PROOF_OWNER_MESSAGE };
+}
+
+/** Removes every photo this account uploaded for one side, so an older one does not come back. */
+export async function removeBookingProof(
+  bookingId: string,
+  kind: 'before' | 'after',
+): Promise<ProofChange> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return { ok: false, error: 'Storage is unavailable.' };
+  const { data, error } = await supabase
+    .from('booking_proofs')
+    .delete()
+    .eq('booking_id', bookingId)
+    .eq('kind', kind)
+    .select('storage_path');
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length) return { ok: false, error: PROOF_OWNER_MESSAGE };
+  // The photo is already gone from the booking. A file left behind stays private.
+  await supabase.storage.from(PROOF_BUCKET)
+    .remove(data.map((row) => normalizeStoragePath(String(row.storage_path))));
+  return { ok: true };
+}
+
 export type StoredProofRow = {
   id: string;
   kind: 'before' | 'after';
   storage_path: string;
   uploaded_at: string;
+  uploaded_by?: string;
+  caption?: string;
 };
 
 /**
@@ -653,22 +712,32 @@ export function normalizeStoragePath(storagePath: string): string {
   return path;
 }
 
-/** Load stored proof rows for a booking, newest first (latest per kind wins). */
-export async function loadBookingProofRows(bookingId: string): Promise<StoredProofRow[]> {
+/** Stored proof rows for a booking, newest first (latest per kind wins). Null if they could not be read. */
+export async function loadBookingProofRows(bookingId: string): Promise<StoredProofRow[] | null> {
   const supabase = getSupabaseClient();
-  if (!supabase) return [];
+  if (!supabase) return null;
   const { data, error } = await supabase
     .from('booking_proofs')
-    .select('id, kind, storage_path, uploaded_at')
+    .select('id, kind, storage_path, uploaded_at, uploaded_by, caption')
     .eq('booking_id', bookingId)
     .order('uploaded_at', { ascending: false });
   if (error) {
     if (typeof console !== 'undefined') {
       console.warn('[proof] load booking_proofs failed', error.message);
     }
-    return [];
+    return null;
   }
   return (data ?? []) as StoredProofRow[];
+}
+
+function toProofPhoto(signedUrl: string, path: string, row: StoredProofRow): ProofPhoto {
+  return {
+    dataUrl: signedUrl,
+    path,
+    uploadedBy: row.uploaded_by,
+    caption: row.caption ?? '',
+    updatedAt: row.uploaded_at,
+  };
 }
 
 export type ProofUrlResult = {
@@ -696,6 +765,8 @@ export async function fetchBookingProofSignedUrls(
   after: SignedProof;
   proof: ServiceProof;
   errors: string[];
+  /** False when a proof could not be read or signed, so the screen keeps what it has. */
+  complete: boolean;
 }> {
   const empty = (kind: 'before' | 'after'): SignedProof => ({
     url: null,
@@ -715,11 +786,11 @@ export async function fetchBookingProofSignedUrls(
     const err = 'Supabase client unavailable';
     before.error = err; after.error = err;
     errors.push(err);
-    return { before, after, proof, errors };
+    return { before, after, proof, errors, complete: false };
   }
-  if (rows.length === 0) {
+  if (!rows?.length) {
     // No proof rows is a valid empty state, not an error.
-    return { before, after, proof, errors };
+    return { before, after, proof, errors, complete: rows !== null };
   }
 
   const targets: Array<{ kind: 'before' | 'after'; row: StoredProofRow }> = [];
@@ -747,12 +818,11 @@ export async function fetchBookingProofSignedUrls(
         return;
       }
       target.url = data.signedUrl;
-      if (kind === 'before') proof.before = { dataUrl: data.signedUrl, caption: '', updatedAt: row.uploaded_at };
-      else proof.after = { dataUrl: data.signedUrl, caption: '', updatedAt: row.uploaded_at };
+      proof[kind] = toProofPhoto(data.signedUrl, path, row);
     }),
   );
 
-  return { before, after, proof, errors };
+  return { before, after, proof, errors, complete: errors.length === 0 };
 }
 
 /**
@@ -763,7 +833,7 @@ export async function fetchBookingProofSignedUrls(
 export async function loadBookingProofUrls(
   bookingId: string,
 ): Promise<ProofUrlResult> {
-  const rows = await loadBookingProofRows(bookingId);
+  const rows = (await loadBookingProofRows(bookingId)) ?? [];
   const supabase = getSupabaseClient();
   if (!supabase) return { proof: {}, errors: ['Supabase client unavailable.'] };
   if (rows.length === 0) return { proof: {}, errors: [] };
@@ -786,13 +856,7 @@ export async function loadBookingProofUrls(
         if (typeof console !== 'undefined') console.warn('[proof] sign failed', row.kind, error?.message ?? 'no signed url');
         return;
       }
-      const photo: ProofPhoto = {
-        dataUrl: data.signedUrl,
-        caption: '',
-        updatedAt: row.uploaded_at,
-      };
-      if (row.kind === 'before') urls.before = photo;
-      else urls.after = photo;
+      urls[row.kind] = toProofPhoto(data.signedUrl, path, row);
     }),
   );
   return { proof: urls, errors };
@@ -1025,7 +1089,7 @@ export async function saveBooking(
     checklist_state: {
       preChecklist: booking.preChecklist,
       postChecklist: booking.postChecklist,
-      serviceProof: booking.serviceProof ?? {},
+      serviceProof: withoutPhotoText(booking.serviceProof),
     },
     ...mutableFields,
   };
@@ -1180,6 +1244,31 @@ export async function saveBooking(
   }
 }
 
+async function storeChatPhotos(
+  supabase: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  bookingId: string,
+  folder: string,
+  attachments: ImageAttachment[],
+): Promise<
+  | { ok: true; attachments: Array<Omit<ImageAttachment, 'dataUrl'>> }
+  | { ok: false; error: string }
+> {
+  const stored: Array<Omit<ImageAttachment, 'dataUrl'>> = [];
+  for (const [index, { id, fileName, mimeType, dataUrl, path }] of attachments.entries()) {
+    if (path) {
+      stored.push({ id, fileName, mimeType, path });
+      continue;
+    }
+    const photo = readPhotoForUpload(dataUrl);
+    if (!photo.ok) return photo;
+    const newPath = chatPhotoPath(bookingId, folder, index, photo.extension);
+    const error = await uploadPrivatePhoto(supabase, CHAT_PHOTO_BUCKET, newPath, photo.bytes, photo.mimeType);
+    if (error) return { ok: false, error };
+    stored.push({ id, fileName, mimeType: photo.mimeType, path: newPath });
+  }
+  return { ok: true, attachments: stored };
+}
+
 export async function sendMessage(
   bookingCode: string,
   role: 'customer' | 'pro',
@@ -1202,6 +1291,12 @@ export async function sendMessage(
   if (!booking) return { ok: false, error: 'Booking not found.', mode: 'local' };
 
   const safeText = maskContactDetails(content);
+  const savedId = messageId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(messageId)
+    ? messageId
+    : undefined;
+  // Photos go to private storage first. The row keeps only their paths.
+  const stored = await storeChatPhotos(context.supabase, String(booking.id), savedId ?? uuid(), attachments);
+  if (!stored.ok) return { ok: false, error: stored.error, mode: 'local' };
   const row: Record<string, unknown> = {
     booking_id: booking.id,
     sender_id: context.userId,
@@ -1209,11 +1304,9 @@ export async function sendMessage(
     body: safeText.value,
     content: safeText.value,
     has_masked_contact: hasMaskedContact || safeText.wasFiltered,
-    attachments,
+    attachments: stored.attachments,
   };
-  if (messageId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(messageId)) {
-    row.id = messageId;
-  }
+  if (savedId) row.id = savedId;
 
   const { error } = await context.supabase.from('messages').insert(row);
   return error
@@ -1306,9 +1399,7 @@ export function subscribeToBookingMessages(
                 bookingCode: String(data.code),
                 sender: row.sender_role === 'pro' ? 'pro' : 'customer',
                 text: safeText.value,
-                attachments: Array.isArray(row.attachments)
-                  ? row.attachments as ImageAttachment[]
-                  : [],
+                attachments: normalizeAttachments(row.attachments),
                 createdAt: String(row.created_at ?? new Date().toISOString()),
                 hasMaskedContact:
                   Boolean(row.has_masked_contact) || safeText.wasFiltered,

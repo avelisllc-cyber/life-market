@@ -224,6 +224,8 @@ export interface ImageAttachment {
   dataUrl: string;
   fileName: string;
   mimeType: string;
+  /** Set once the photo is in private storage. `dataUrl` is then empty. */
+  path?: string;
 }
 
 export interface ChatMessage {
@@ -242,6 +244,8 @@ export interface ProofPhoto {
   /** Optional storage bucket path or full URL, used when dataUrl is unavailable. */
   path?: string;
   url?: string;
+  /** The account that uploaded a stored proof. Only it may caption or remove it. */
+  uploadedBy?: string;
 }
 
 export interface ServiceProof {
@@ -253,6 +257,8 @@ export interface PortfolioItem {
   id: string;
   imageDataUrl: string;
   caption: string;
+  /** Set for a photo in private storage. `imageDataUrl` is then empty. */
+  path?: string;
 }
 
 export interface ProviderProfile {

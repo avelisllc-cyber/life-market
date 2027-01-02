@@ -14,6 +14,9 @@ const mocks = {
 };
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === '@/lib/lifemarket/photo-storage') {
+      return { url: new URL('../lib/lifemarket/photo-storage.ts', import.meta.url).href, shortCircuit: true };
+    }
     if (['booking-display', 'pro-bookings', 'checklist-sync'].some((name) => specifier === `@/lib/lifemarket/${name}`)) {
       return { url: new URL(`../${specifier.slice(2)}.ts`, import.meta.url).href, shortCircuit: true };
     }

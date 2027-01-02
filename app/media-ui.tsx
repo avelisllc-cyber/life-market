@@ -12,6 +12,14 @@ import { maskContactDetails } from '@/lib/lifeMarket';
 import { useLanguage } from './language-provider';
 import { BrandText } from './brand-wordmark';
 import { getSupabaseClient, isSupabaseConfigured } from '@/lib/supabaseClient';
+import {
+  CHAT_PHOTO_BUCKET,
+  MAX_PHOTO_BYTES,
+  PHOTO_ACCEPT,
+  PHOTO_SIZE_MESSAGE,
+  PHOTO_TYPE_MESSAGE,
+  extensionFor,
+} from '@/lib/lifemarket/photo-storage';
 
 export const PROOF_BUCKET = 'booking-proofs';
 
@@ -50,14 +58,15 @@ export function readProofSrcSync(
   return null;
 }
 
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-
 export function readImageFile(file: File): Promise<ImageAttachment> {
   if (!file.type.startsWith('image/')) {
     return Promise.reject(new Error('Choose an image file.'));
   }
-  if (file.size > MAX_IMAGE_BYTES) {
-    return Promise.reject(new Error('Images must be 5 MB or smaller.'));
+  if (!extensionFor(file.type)) {
+    return Promise.reject(new Error(PHOTO_TYPE_MESSAGE));
+  }
+  if (file.size > MAX_PHOTO_BYTES) {
+    return Promise.reject(new Error(PHOTO_SIZE_MESSAGE));
   }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -77,6 +86,85 @@ export function readImageFile(file: File): Promise<ImageAttachment> {
     reader.onerror = () => reject(new Error('Could not read this image. Please try another file.'));
     reader.readAsDataURL(file);
   });
+}
+
+// A signed link works for one hour. It is renewed before that.
+const LINK_SECONDS = 60 * 60;
+const LINK_REUSE_MS = 50 * 60 * 1000;
+const LINK_RENEW_MS = 55 * 60 * 1000;
+const signedLinks = new Map<string, { url: string; until: number }>();
+
+async function signPhoto(bucket: string, path: string): Promise<string | null> {
+  const key = `${bucket}/${path}`;
+  const known = signedLinks.get(key);
+  if (known && known.until > Date.now()) return known.url;
+  const supabase = getSupabaseClient();
+  if (!supabase) return null;
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, LINK_SECONDS);
+  if (error || !data?.signedUrl) return null;
+  signedLinks.set(key, { url: data.signedUrl, until: Date.now() + LINK_REUSE_MS });
+  return data.signedUrl;
+}
+
+/** The address to show for a photo: its own data, or a signed link for a stored file. */
+function usePhotoSrc(bucket: string, dataUrl: string, path?: string): { src: string; failed: boolean } {
+  const [signed, setSigned] = useState<{ key: string; url: string | null } | null>(null);
+  const [renewal, setRenewal] = useState(0);
+  const key = !dataUrl && path ? `${bucket}/${path}` : '';
+  useEffect(() => {
+    if (!key || !path) return;
+    let active = true;
+    void signPhoto(bucket, path).then((url) => {
+      if (active) setSigned({ key, url });
+    });
+    const timer = window.setTimeout(() => setRenewal((value) => value + 1), LINK_RENEW_MS);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [bucket, path, key, renewal]);
+  if (dataUrl) return { src: dataUrl, failed: false };
+  const current = signed?.key === key ? signed : null;
+  return { src: current?.url ?? '', failed: current?.url === null };
+}
+
+/** A clickable photo that may live in private storage. */
+export function PrivatePhoto({
+  bucket,
+  dataUrl,
+  path,
+  alt,
+  label,
+  onPreview,
+  width,
+  height,
+  buttonClassName,
+  className,
+}: {
+  bucket: string;
+  dataUrl: string;
+  path?: string;
+  alt: string;
+  label?: string;
+  onPreview: (src: string) => void;
+  width: number;
+  height: number;
+  buttonClassName?: string;
+  className: string;
+}) {
+  const { known } = useLanguage();
+  const { src, failed } = usePhotoSrc(bucket, dataUrl, path);
+  return (
+    <button type="button" className={buttonClassName} disabled={!src} onClick={() => onPreview(src)} aria-label={label}>
+      {src ? (
+        <Image src={src} alt={alt} width={width} height={height} unoptimized className={className} />
+      ) : (
+        <span className={`${className} flex items-center justify-center bg-slate-100 text-[11px] text-slate-500`}>
+          {failed ? known('Preview unavailable.') : '…'}
+        </span>
+      )}
+    </button>
+  );
 }
 
 interface ImagePickerProps {
@@ -108,7 +196,7 @@ export function ImagePicker({ value, onChange, onPreview, compact = false }: Ima
         {t('Attach image')}
         <input
           type="file"
-          accept="image/*"
+          accept={PHOTO_ACCEPT}
           multiple
           onChange={(event) => {
             void handleFiles(event.target.files);
@@ -228,9 +316,18 @@ export function MessageBubbles({
             {message.attachments.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {message.attachments.map((image, index) => (
-                  <button key={`${image.id || 'attachment'}-${index}`} type="button" onClick={() => onPreview(image.dataUrl)} aria-label={t('View {name}', { name: image.fileName })}>
-                    <Image src={image.dataUrl} alt={image.fileName} width={160} height={160} unoptimized className="h-20 w-20 rounded-lg border object-cover" />
-                  </button>
+                  <PrivatePhoto
+                    key={`${image.id || 'attachment'}-${index}`}
+                    bucket={CHAT_PHOTO_BUCKET}
+                    dataUrl={image.dataUrl}
+                    path={image.path}
+                    alt={image.fileName}
+                    label={t('View {name}', { name: image.fileName })}
+                    onPreview={onPreview}
+                    width={160}
+                    height={160}
+                    className="h-20 w-20 rounded-lg border object-cover"
+                  />
                 ))}
               </div>
             )}
@@ -241,17 +338,40 @@ export function MessageBubbles({
   );
 }
 
+type ProofResult = Promise<{ ok: boolean; error?: string }>;
+
+/** Saved when the box is left, not on every key press. */
+function ProofCaption({ caption, onSave }: { caption: string; onSave: (caption: string) => void }) {
+  const { t } = useLanguage();
+  const [draft, setDraft] = useState(caption);
+  return (
+    <input
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => { if (draft !== caption) onSave(draft); }}
+      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+      maxLength={100}
+      placeholder={t('Add a short caption')}
+      className="mt-2 w-full rounded-lg border px-2 py-1.5 text-xs"
+    />
+  );
+}
+
 export function BeforeAfterProofGallery({
   proof,
   onChange,
+  onRemove,
+  onCaption,
   onPreview,
+  currentUserId,
   locked = false,
 }: {
   proof: ServiceProof;
-  onChange: (
-    proof: ServiceProof,
-  ) => Promise<{ ok: boolean; error?: string }>;
+  onChange: (proof: ServiceProof) => ProofResult;
+  onRemove: (phase: 'before' | 'after') => ProofResult;
+  onCaption: (phase: 'before' | 'after', caption: string) => ProofResult;
   onPreview: (src: string) => void;
+  currentUserId?: string | null;
   locked?: boolean;
 }) {
   const { t, known } = useLanguage();
@@ -288,15 +408,7 @@ export function BeforeAfterProofGallery({
         caption: previous?.caption ?? (phase === 'before' ? 'Pre-work condition' : 'Completed & tested'),
         updatedAt: new Date().toISOString(),
       };
-      setSaveErrors((current) => {
-        const next = { ...current };
-        delete next[phase];
-        return next;
-      });
-      const result = await onChange({ ...proof, [phase]: photo });
-      if (!result.ok) {
-        setSaveErrors((current) => ({ ...current, [phase]: result.error ?? 'Could not save photo.' }));
-      }
+      await report(phase, onChange({ ...proof, [phase]: photo }));
     } catch (reason) {
       setSaveErrors((current) => ({
         ...current,
@@ -305,9 +417,16 @@ export function BeforeAfterProofGallery({
     }
   }
 
-  function updateCaption(phase: 'before' | 'after', caption: string) {
-    const photo = proof[phase];
-    if (photo) onChange({ ...proof, [phase]: { ...photo, caption } });
+  async function report(phase: 'before' | 'after', change: ProofResult) {
+    setSaveErrors((current) => {
+      const next = { ...current };
+      delete next[phase];
+      return next;
+    });
+    const result = await change;
+    if (!result.ok) {
+      setSaveErrors((current) => ({ ...current, [phase]: result.error ?? 'Could not save photo.' }));
+    }
   }
 
   function markImageError(phase: 'before' | 'after') {
@@ -330,15 +449,17 @@ export function BeforeAfterProofGallery({
         {(['before', 'after'] as const).map((phase) => {
           const photo = proof[phase];
           const label = phase === 'before' ? 'Before Service' : 'After Service';
+          // A stored photo belongs to its uploader. One that is only on this device has no path.
+          const own = Boolean(photo) && (photo?.path ? photo.uploadedBy === currentUserId : true);
           return (
             <div
               key={phase}
-              className="relative h-36 overflow-hidden rounded-lg border border-dashed border-slate-200 bg-slate-50 p-2"
+              className="relative min-h-36 overflow-hidden rounded-lg border border-dashed border-slate-200 bg-slate-50 p-2"
             >
               <p className="text-[11px] font-bold text-slate-700">{t(label)}</p>
               {photo ? (
                 <>
-                  <button type="button" onClick={() => onPreview(resolvedSrc[phase] ?? photo.dataUrl ?? photo.url ?? "")} className="block w-full">
+                  <button type="button" onClick={() => onPreview(resolvedSrc[phase] ?? photo.dataUrl ?? photo.url ?? "")} className="block h-24 w-full">
                     {resolvedSrc[phase] ? (
                       <img
                         src={resolvedSrc[phase]}
@@ -367,11 +488,18 @@ export function BeforeAfterProofGallery({
                       </button>
                     </div>
                   )}
-                  {!locked && (
+                  {!locked && own && (
                     <>
-                      <input value={known(photo.caption)} onChange={(event) => updateCaption(phase, event.target.value)} maxLength={100} placeholder={t('Add a short caption')} className="mt-2 w-full rounded-lg border px-2 py-1.5 text-xs" />
-                      <button type="button" onClick={() => onChange({ ...proof, [phase]: undefined })} className="mt-1 text-[11px] font-semibold text-red-700">{t('Remove photo')}</button>
+                      <ProofCaption
+                        key={`${photo.path ?? ''}|${photo.caption}`}
+                        caption={known(photo.caption)}
+                        onSave={(caption) => void report(phase, onCaption(phase, caption))}
+                      />
+                      <button type="button" onClick={() => void report(phase, onRemove(phase))} className="mt-1 text-[11px] font-semibold text-red-700">{t('Remove photo')}</button>
                     </>
+                  )}
+                  {(locked || !own) && photo.caption && (
+                    <p className="mt-1 break-words text-xs text-slate-700">{known(photo.caption)}</p>
                   )}
                   {locked && (
                     <p className="mt-1 text-[11px] font-semibold text-slate-500">
@@ -383,7 +511,7 @@ export function BeforeAfterProofGallery({
                 !locked && (
                   <label className="flex h-24 cursor-pointer items-center justify-center rounded-lg border border-dashed bg-white text-center text-xs font-semibold text-slate-500">
                     {t(phase === 'before' ? 'Upload before photo' : 'Upload after photo')}
-                    <input type="file" accept="image/*" onChange={(event) => { void choosePhoto(phase, event.target.files?.[0]); event.currentTarget.value = ''; }} className="sr-only" />
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void choosePhoto(phase, event.target.files?.[0]); event.currentTarget.value = ''; }} className="sr-only" />
                   </label>
                 )
               )}

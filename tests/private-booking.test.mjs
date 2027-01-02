@@ -31,6 +31,9 @@ const files = {
 };
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === '@/lib/lifemarket/photo-storage') {
+      return { url: new URL('../lib/lifemarket/photo-storage.ts', import.meta.url).href, shortCircuit: true };
+    }
     if (specifier in mocks) return { url: `data:text/javascript,${encodeURIComponent(mocks[specifier])}`, shortCircuit: true };
     if (specifier in files) return { url: new URL(files[specifier], import.meta.url).href, shortCircuit: true };
     return nextResolve(specifier, context);

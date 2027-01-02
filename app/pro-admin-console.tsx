@@ -6,6 +6,12 @@ import { getSupabaseClient } from '@/lib/supabase/client';
 import { PLATFORM_COMMISSION_PERCENT_DEFAULTS } from '@/lib/payout';
 import type { ImageAttachment, PortfolioItem } from '@/lib/lifeMarket';
 import { ImageLightbox, ImagePicker } from './media-ui';
+import {
+  PORTFOLIO_PHOTO_BUCKET,
+  normalizePortfolio,
+  readPhotoForUpload,
+  uploadPrivatePhoto,
+} from '@/lib/lifemarket/photo-storage';
 import SupabaseAccount from './supabase-account';
 import { useAdminAccess } from './admin-access-provider';
 import { LEGAL_VERSION } from '@/lib/lifemarket/legal';
@@ -465,7 +471,7 @@ export default function ProAdminConsole() {
           basePrice: Number(row.base_price) || 0,
           serviceScope: row.service_scope ?? [],
           addOns: row.custom_addons ?? [],
-          portfolio: row.portfolio ?? [],
+          portfolio: normalizePortfolio(row.portfolio),
           verificationPhotoPath: row.verification_photo_path ?? undefined,
           avatarUrl,
           status: statusMap[row.status] ?? 'Pending Verification',
@@ -654,6 +660,28 @@ export default function ProAdminConsole() {
         { path: identityFrontPath, dataUrl: identityFront },
         ...(identityBackPath && identityBack ? [{ path: identityBackPath, dataUrl: identityBack }] : []),
       ];
+      // Portfolio photos go to their own private bucket. The row keeps only the path.
+      const portfolioPaths: string[] = [];
+      const removePortfolioUploads = async () => {
+        if (portfolioPaths.length) await supabase.storage.from(PORTFOLIO_PHOTO_BUCKET).remove(portfolioPaths);
+      };
+      const portfolio: Array<{ id: string; path: string; caption: string }> = [];
+      for (const item of application.portfolio ?? []) {
+        const photo = readPhotoForUpload(item.imageDataUrl);
+        if (!photo.ok) {
+          await removePortfolioUploads();
+          throw new Error(photo.error);
+        }
+        const path = `${userId}/${crypto.randomUUID()}.${photo.extension}`;
+        const uploadError = await uploadPrivatePhoto(supabase, PORTFOLIO_PHOTO_BUCKET, path, photo.bytes, photo.mimeType);
+        if (uploadError) {
+          await removePortfolioUploads();
+          throw new Error(`The portfolio photo could not be uploaded: ${uploadError}`);
+        }
+        portfolioPaths.push(path);
+        portfolio.push({ id: item.id, path, caption: item.caption });
+      }
+
       const uploadedPaths: string[] = [];
       for (const upload of uploads) {
         const response = await fetch(upload.dataUrl);
@@ -670,6 +698,7 @@ export default function ProAdminConsole() {
           if (uploadedPaths.length) {
             await supabase.storage.from('life-market-pro-verification').remove(uploadedPaths);
           }
+          await removePortfolioUploads();
           throw new Error(`The verification images could not be uploaded: ${uploadError.message}`);
         }
         uploadedPaths.push(upload.path);
@@ -687,7 +716,7 @@ export default function ProAdminConsole() {
         base_price: application.basePrice,
         hourly_rate: application.hourlyRate,
         custom_addons: application.addOns,
-        portfolio: application.portfolio ?? [],
+        portfolio,
         avatar_url: null,
         verification_photo_path: verificationPhotoPath,
         identity_document_type: identityType,
@@ -707,6 +736,7 @@ export default function ProAdminConsole() {
         status: 'pending',
       });
       if (profileError) {
+        await removePortfolioUploads();
         const { error: cleanupError } = await supabase.storage
           .from('life-market-pro-verification')
           .remove(uploadedPaths);
