@@ -6,6 +6,8 @@ import { syncAdminRefund } from '@/lib/lifemarket/admin-refunds';
 import { syncCancellationRefund } from '@/lib/cancellation-refunds';
 import { reconcileCheckoutSession } from '@/lib/checkout-reconciliation';
 import { sendPaymentConfirmationEmails } from '@/lib/lifemarket/payment-emails';
+import { reportUnconfirmedPayment } from '@/lib/admin-alerts';
+import { syncReturnedMoney } from '@/lib/returned-payments';
 
 export async function POST(request: NextRequest) {
   const key = configuredStripeKey();
@@ -45,6 +47,7 @@ export async function POST(request: NextRequest) {
       for await (const refund of stripe.refunds.list({ charge: charge.id, limit: 100 })) {
         if (refund.metadata?.admin_refund_operation_id) await syncAdminRefund(stripe, service, refund);
       }
+      await syncReturnedMoney(stripe, service, charge.id, 'refund');
       return NextResponse.json({ received: true });
     } catch (error) {
       console.error('Could not reconcile Stripe charge refunds:', error);
@@ -53,18 +56,35 @@ export async function POST(request: NextRequest) {
   }
   if (event.type === 'refund.created' || event.type === 'refund.updated' || event.type === 'refund.failed') {
     const refund = event.data.object;
-    const cancellation = Boolean(refund.metadata?.cancellation_booking_id);
-    if (!cancellation && !refund.metadata?.admin_refund_operation_id) return NextResponse.json({ received: true });
     if (event.livemode !== key.startsWith('sk_live_')) return NextResponse.json({ error: 'Stripe environment mismatch.' }, { status: 400 });
     try {
       const stripe = new Stripe(key);
       const currentRefund = await stripe.refunds.retrieve(refund.id);
-      if (cancellation) await syncCancellationRefund(service, currentRefund);
-      else await syncAdminRefund(stripe, service, currentRefund);
+      if (refund.metadata?.cancellation_booking_id) await syncCancellationRefund(service, currentRefund);
+      else if (refund.metadata?.admin_refund_operation_id) await syncAdminRefund(stripe, service, currentRefund);
+      const chargeId = typeof currentRefund.charge === 'string' ? currentRefund.charge : currentRefund.charge?.id;
+      if (chargeId) await syncReturnedMoney(stripe, service, chargeId, null);
       return NextResponse.json({ received: true });
     } catch (error) {
       console.error('Could not reconcile Stripe refund:', error);
       return NextResponse.json({ error: 'Could not reconcile Stripe refund.' }, { status: 503 });
+    }
+  }
+  // Bank disputes (chargebacks).
+  if (event.type === 'charge.dispute.created' || event.type === 'charge.dispute.updated' ||
+      event.type === 'charge.dispute.closed') {
+    const dispute = event.data.object;
+    if (event.livemode !== key.startsWith('sk_live_')) {
+      return NextResponse.json({ error: 'Stripe environment mismatch.' }, { status: 400 });
+    }
+    try {
+      const chargeId = typeof dispute.charge === 'string' ? dispute.charge : dispute.charge.id;
+      await syncReturnedMoney(new Stripe(key), service, chargeId,
+        event.type === 'charge.dispute.updated' ? null : 'dispute');
+      return NextResponse.json({ received: true });
+    } catch (error) {
+      console.error('Could not record the bank dispute:', dispute.id, error);
+      return NextResponse.json({ error: 'Could not record the bank dispute.' }, { status: 503 });
     }
   }
   // Stripe Connect account status updates (onboarding / enabled states).
@@ -158,7 +178,13 @@ export async function POST(request: NextRequest) {
   }
   if (session.payment_status !== 'paid') return NextResponse.json({ received: true });
   const result = await reconcileCheckoutSession(service, session);
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+  if (!result.ok) {
+    // Still failing after an hour of retries: a person has to look.
+    if (result.status === 503 && Date.now() / 1000 - event.created > 60 * 60) {
+      await reportUnconfirmedPayment(service, session, result.error);
+    }
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
 
   const bookingId = session.metadata?.booking_id?.trim();
   if (bookingId) {

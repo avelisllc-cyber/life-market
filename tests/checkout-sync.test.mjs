@@ -8,6 +8,7 @@ const mocks = {
   'stripe': 'export default class Stripe { constructor() { return globalThis.syncTestStripe; } }',
   '@/lib/supabase/service': 'export const getServiceClient = () => globalThis.syncTestService;',
   '@/lib/stripe-config': 'export const configuredStripeKey = () => "sk_test_dummy";',
+  '@/lib/admin-alerts': 'export const sendAdminAlert = async () => true; export const reportUnconfirmedPayment = async () => {};',
   'server-only': '',
 };
 registerHooks({

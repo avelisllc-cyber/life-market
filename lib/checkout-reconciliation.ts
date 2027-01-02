@@ -1,6 +1,7 @@
 import 'server-only';
 
 import type Stripe from 'stripe';
+import { reportUnconfirmedPayment } from '@/lib/admin-alerts';
 import type { getServiceClient } from '@/lib/supabase/service';
 
 type ServiceClient = NonNullable<ReturnType<typeof getServiceClient>>;
@@ -9,6 +10,20 @@ type ReconciliationResult =
   | { ok: false; status: 400 | 404 | 409 | 503; error: string };
 
 export async function reconcileCheckoutSession(
+  service: ServiceClient,
+  session: Stripe.Checkout.Session,
+  customerId?: string,
+): Promise<ReconciliationResult> {
+  const result = await confirmPaidBooking(service, session, customerId);
+  // A 503 is retried (the webhook reports it if it lasts). A customer's 404 can
+  // simply be someone else's checkout.
+  if (!result.ok && result.status !== 503 && !(customerId && result.status === 404)) {
+    await reportUnconfirmedPayment(service, session, result.error);
+  }
+  return result;
+}
+
+async function confirmPaidBooking(
   service: ServiceClient,
   session: Stripe.Checkout.Session,
   customerId?: string,

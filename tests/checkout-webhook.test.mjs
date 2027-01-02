@@ -10,6 +10,8 @@ const mocks = {
   '@/lib/stripe-config': 'export const configuredStripeKey = () => "sk_test_dummy"; export const configuredWebhookSecret = () => globalThis.webhookMissingSecret ? null : "whsec_dummy";',
   '@/lib/lifemarket/admin-refunds': 'export const syncAdminRefund = (...args) => globalThis.webhookSyncRefund(...args);',
   '@/lib/lifemarket/payment-emails': 'export const sendPaymentConfirmationEmails = async () => {};',
+  '@/lib/admin-alerts': 'export const sendAdminAlert = async () => true; export const reportUnconfirmedPayment = async () => {};',
+  '@/lib/returned-payments': 'export const syncReturnedMoney = async () => {};',
   'server-only': '',
 };
 registerHooks({

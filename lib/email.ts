@@ -7,6 +7,8 @@ export interface EmailMessage {
   subject: string;
   html: string;
   text: string;
+  // Resend sends only once per key within 24 hours.
+  idempotencyKey?: string;
 }
 
 export interface EmailSendResult {
@@ -65,7 +67,7 @@ export async function sendEmail(message: EmailMessage): Promise<EmailSendResult>
       subject: message.subject,
       html: message.html,
       text: message.text,
-    });
+    }, message.idempotencyKey ? { idempotencyKey: message.idempotencyKey } : undefined);
     if (error) {
       console.error('Resend send error:', message.to, error.message);
       return { ok: false, error: error.message };

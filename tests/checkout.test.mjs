@@ -15,6 +15,7 @@ const mocks = {
   '@/lib/booking-cron': 'export const developmentHoldCleanupEnabled = () => Boolean(globalThis.checkoutTestDevelopment); export const scheduleDevelopmentHoldCleanup = (id, expires, cleanup) => { globalThis.checkoutTestScheduled = { id, expires, cleanup }; };',
   '@/lib/checkout-readiness': 'export const checkoutReadiness = () => globalThis.checkoutTestReadiness ?? ({ ready: true });',
   '@/lib/booking-holds': 'export const cleanupBookingHolds = async () => ({ processed: 0, failures: 0 });',
+  '@/lib/admin-alerts': 'export const sendAdminAlert = async () => true; export const reportUnconfirmedPayment = async () => {};',
   'server-only': 'export {};',
 };
 const files = {

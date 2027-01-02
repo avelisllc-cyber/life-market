@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type Stripe from 'stripe';
 import { losAngelesToday } from '@/lib/lifemarket/availability';
+import { isBankDisputeWon } from '@/lib/lifemarket/disputes';
 
 // Sends Pro payouts. Money leaves only when the database and Stripe both show
 // that the customer paid, and one booking is never transferred twice.
@@ -37,6 +38,8 @@ type BookingRow = {
   service_date: string | null;
   preferred_date: string | null;
   accepted_date: string | null;
+  cancelled_by: string | null;
+  cancellation_fee: number | string | null;
 };
 
 type Outcome =
@@ -48,17 +51,29 @@ export type PayoutResult = { payoutId: string; bookingId: string } & Outcome;
 const skip = (reason: string): Outcome => ({ outcome: 'skipped', reason });
 const cents = (value: unknown) => Math.round(Number(value) * 100);
 
+// After a partial refund the Pro keeps the same share of what the customer
+// still paid, as the platform does with its commission.
+function amountOwed(booking: BookingRow, netCents: number): number {
+  const total = cents(booking.total_amount);
+  return Math.round(netCents * (total - cents(booking.refunded_amount ?? 0)) / total);
+}
+
 function unwrap<T>({ data, error }: { data: T; error: { message: string } | null }, action: string): T {
   if (error) throw new Error(`Could not ${action}: ${error.message}`);
   return data;
 }
 
 function bookingProblem(booking: BookingRow, row: PayoutRow, today: string): string | null {
+  // A cancellation share is paid by hand. Sending it here too would pay twice.
+  if (booking.cancelled_by || Number(booking.cancellation_fee ?? 0) > 0) {
+    return 'Booking was cancelled. Any Pro share is paid by hand.';
+  }
   if (booking.status !== 'completed') return 'Job is not completed.';
   if (booking.payment_status !== 'paid') return 'Booking is not paid.';
   // The assigned Pro is bookings.provider_id. bookings.pro_id is not filled.
   if (!booking.provider_id || booking.provider_id !== row.provider_id) return 'Payout and booking name different Pros.';
-  if (Number(booking.refunded_amount ?? 0) !== 0) return 'Booking has a refund. Review it by hand.';
+  const refunded = cents(booking.refunded_amount ?? 0);
+  if (!(refunded >= 0 && refunded < cents(booking.total_amount))) return 'Booking is fully refunded.';
   if (booking.dispute_status && !['none', 'resolved'].includes(booking.dispute_status)) return 'Booking has an open dispute.';
   if (booking.payout_status === 'held') return 'Payout is on hold.';
   const dates = [booking.service_date, booking.preferred_date, booking.accepted_date].filter(Boolean) as string[];
@@ -67,6 +82,7 @@ function bookingProblem(booking: BookingRow, row: PayoutRow, today: string): str
   if (!(net > 0) || net !== cents(booking.pro_payout) || !(net <= cents(booking.total_amount))) {
     return 'Payout amount does not match the booking.';
   }
+  if (!(amountOwed(booking, net) > 0)) return 'Nothing is left to pay after the refund.';
   if (!booking.stripe_checkout_session_id || !booking.stripe_payment_intent_id) {
     return 'Booking has no Stripe payment to verify.';
   }
@@ -85,10 +101,13 @@ async function earlierTransfers(stripe: Stripe, destination: string, bookingId: 
 }
 
 async function recordPaid(
-  service: SupabaseClient, row: PayoutRow, transferId: string, accountId: string,
+  service: SupabaseClient, row: PayoutRow, transfer: Stripe.Transfer, accountId: string,
 ): Promise<Outcome> {
+  const transferId = transfer.id;
   unwrap(await service.from('provider_payouts').update({
     status: 'paid_out',
+    // What was really sent; less than first planned after a partial refund.
+    net_amount_cents: transfer.amount ?? row.net_amount_cents,
     stripe_transfer_id: transferId,
     stripe_account_id: accountId,
     updated_at: new Date().toISOString(),
@@ -102,7 +121,7 @@ async function payClaimed(
   service: SupabaseClient, stripe: Stripe, row: PayoutRow, now: Date,
 ): Promise<Outcome> {
   const booking = unwrap(await service.from('bookings')
-    .select('id, status, payment_status, provider_id, total_amount, pro_payout, refunded_amount, dispute_status, payout_status, stripe_checkout_session_id, stripe_payment_intent_id, service_date, preferred_date, accepted_date')
+    .select('id, status, payment_status, provider_id, total_amount, pro_payout, refunded_amount, dispute_status, payout_status, stripe_checkout_session_id, stripe_payment_intent_id, service_date, preferred_date, accepted_date, cancelled_by, cancellation_fee')
     .eq('id', row.booking_id).maybeSingle(), 'load the booking') as BookingRow | null;
   if (!booking) return skip('Booking not found.');
 
@@ -117,7 +136,7 @@ async function payClaimed(
   if (earlier.length > 0) {
     const kept = earlier.find((transfer) => !transfer.reversed);
     if (!kept) return skip('An earlier transfer was reversed. Check it in Stripe.');
-    return recordPaid(service, row, kept.id, accountId);
+    return recordPaid(service, row, kept, accountId);
   }
 
   const problem = bookingProblem(booking, row, losAngelesToday(now));
@@ -144,19 +163,26 @@ async function payClaimed(
       charge?.status !== 'succeeded') {
     return skip('Stripe does not confirm this payment.');
   }
-  if (charge.refunded || charge.amount_refunded > 0 || charge.disputed) {
-    return skip('Stripe shows a refund or chargeback.');
+  if (charge.refunded || charge.amount_refunded !== cents(booking.refunded_amount ?? 0)) {
+    return skip('Stripe and the booking show different refunds.');
+  }
+  // Stripe keeps "disputed" on a charge even after the dispute is won.
+  if (charge.disputed) {
+    const { data } = await stripe.disputes.list({ payment_intent: intent.id, limit: 100 });
+    if (data.length === 0 || !data.every((dispute) => isBankDisputeWon(dispute.status))) {
+      return skip('Stripe shows a bank dispute.');
+    }
   }
 
   // No transfer_group: with source_transaction Stripe may assign its own.
   const transfer = await stripe.transfers.create({
-    amount: row.net_amount_cents!,
+    amount: amountOwed(booking, row.net_amount_cents!),
     currency: 'usd',
     destination: accountId,
     source_transaction: charge.id,
     metadata: { booking_id: booking.id, payout_id: row.id },
   }, { idempotencyKey: `payout-${booking.id}` });
-  return recordPaid(service, row, transfer.id, accountId);
+  return recordPaid(service, row, transfer, accountId);
 }
 
 async function releaseOne(

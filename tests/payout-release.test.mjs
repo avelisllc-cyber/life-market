@@ -13,6 +13,7 @@ const sources = {
   '@/lib/booking-cron': '../lib/booking-cron.ts',
   '@/lib/payout-release': '../lib/payout-release.ts',
   '@/lib/lifemarket/availability': '../lib/lifemarket/availability.ts',
+  '@/lib/lifemarket/disputes': '../lib/lifemarket/disputes.ts',
 };
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -82,8 +83,10 @@ function world() {
   const account = { id: 'acct_1', metadata: { pros_id: 'pro-1' }, capabilities: { transfers: 'active' }, payouts_enabled: true };
   const transfers = [];
   const created = [];
+  const bankDisputes = [];
   const stripe = {
     accounts: { retrieve: async () => account },
+    disputes: { list: async () => ({ data: bankDisputes }) },
     checkout: { sessions: { retrieve: async () => session } },
     transfers: {
       list: ({ destination }) => (async function* () {
@@ -100,7 +103,7 @@ function world() {
     },
   };
   return {
-    tables, stripe, session, charge, account, transfers, created,
+    tables, stripe, session, charge, account, transfers, created, bankDisputes,
     booking: tables.bookings[0], row: tables.provider_payouts[0],
   };
 }
@@ -135,9 +138,13 @@ const refusals = {
   'another payment intent': (w) => { w.booking.stripe_payment_intent_id = 'pi_other'; },
   'paid amount differs': (w) => { w.session.amount_total = 5000; },
   'live checkout': (w) => { w.session.livemode = true; },
-  'refund recorded': (w) => { w.booking.refunded_amount = 5; },
+  'refund recorded but not in Stripe': (w) => { w.booking.refunded_amount = 5; },
+  'fully refunded': (w) => { w.booking.refunded_amount = 100; w.charge.amount_refunded = 10000; },
+  'cancellation fee on the booking': (w) => { w.booking.cancellation_fee = 25; },
+  'cancelled by someone': (w) => { w.booking.cancelled_by = 'customer'; },
   'refund made in Stripe': (w) => { w.charge.amount_refunded = 500; },
   'bank chargeback': (w) => { w.charge.disputed = true; },
+  'lost bank dispute': (w) => { w.charge.disputed = true; w.bankDisputes.push({ status: 'lost' }); },
   'open dispute': (w) => { w.tables.disputes.push({ id: 'd1', booking_id: 'booking-1', status: 'Submitted' }); },
   'booking dispute flag': (w) => { w.booking.dispute_status = 'opened'; },
   'admin hold': (w) => { w.booking.payout_status = 'held'; },
@@ -161,6 +168,24 @@ for (const [name, change] of Object.entries(refusals)) {
     assert.equal(w.row.status, 'pending_clearance');
   });
 }
+
+test('after a partial refund the Pro gets the same share of what is left', async () => {
+  const w = world();
+  w.booking.refunded_amount = 20;
+  w.charge.amount_refunded = 2000;
+  const [result] = await run(w);
+  assert.equal(result.outcome, 'paid', result.reason);
+  assert.equal(w.created[0].params.amount, 6400);
+  assert.equal(w.row.net_amount_cents, 6400);
+});
+
+test('a won bank dispute does not block the payout for good', async () => {
+  const w = world();
+  w.charge.disputed = true;
+  w.booking.dispute_status = 'resolved';
+  w.bankDisputes.push({ status: 'won' });
+  assert.equal((await run(w))[0].outcome, 'paid');
+});
 
 test('a payout that is not yet due or already on hold is not picked up', async () => {
   const early = world();

@@ -8,6 +8,7 @@ const mocks = {
   '@/lib/supabase/service': 'export const getServiceClient = () => globalThis.holdTestService;',
   '@/lib/stripe-config': 'export const configuredStripeKey = () => "sk_test_dummy";',
   '@/lib/booking-cron': 'export const configuredBookingCronSecret = () => globalThis.holdTestNoSecret ? null : "test-secret";',
+  '@/lib/admin-alerts': 'export const sendAdminAlert = async () => true; export const reportUnconfirmedPayment = async () => {};',
 };
 registerHooks({
   resolve(specifier, context, nextResolve) {

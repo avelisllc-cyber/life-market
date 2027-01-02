@@ -1,4 +1,5 @@
 import type Stripe from 'stripe';
+import { reportUnconfirmedPayment } from '@/lib/admin-alerts';
 import type { getServiceClient } from '@/lib/supabase/service';
 
 export async function cleanupBookingHolds(
@@ -52,6 +53,10 @@ export async function cleanupBookingHolds(
         if (session.status === 'open') session = await stripe.checkout.sessions.expire(session.id);
         if (session.status !== 'expired') {
           console.error('Checkout still requires payment reconciliation:', booking.id, session.id, session.status);
+          // Paid, yet still unconfirmed: the webhook did not arrive or failed.
+          if (session.status === 'complete') {
+            await reportUnconfirmedPayment(service, session, 'The payment was not recorded before the time slot hold ran out.');
+          }
           failures++;
           continue;
         }

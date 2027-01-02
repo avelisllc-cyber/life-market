@@ -32,6 +32,11 @@ export const PRO_DISPUTE_REASONS = [
   'Chargeback defense',
 ] as const;
 
+// Stripe's statuses for a bank dispute that ended without money being taken.
+export function isBankDisputeWon(status: string): boolean {
+  return status === 'won' || status === 'warning_closed';
+}
+
 export function isOpenDisputeStatus(status: string): status is (typeof OPEN_DISPUTE_STATUSES)[number] {
   return OPEN_DISPUTE_STATUSES.some((openStatus) => openStatus === status);
 }

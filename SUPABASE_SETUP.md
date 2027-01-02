@@ -162,6 +162,14 @@ cumulative refunded, and remaining amounts in cents. The console displays
 these immediately and blocks another refund if the refreshed booking is stale.
 Subscribe the Stripe webhook to `refund.created`, `refund.updated`, and
 `refund.failed`, and `charge.refunded` in addition to the checkout events.
+Also subscribe to `charge.dispute.created`, `charge.dispute.updated`, and
+`charge.dispute.closed`. Refunds made in the Stripe dashboard and bank disputes
+are then recorded on the booking. An open or lost dispute stops the Pro payout;
+after a partial refund the Pro receives the same share of the remaining amount.
+A cancelled booking is never paid out automatically. The admin is emailed
+(through `RESEND_API_KEY` and `EMAIL_FROM`) about bank disputes, refunds that
+touch money already paid or owed by hand to a Pro, and payments that did not
+confirm a booking. Nothing is refunded or reversed automatically.
 The Overview refreshes every 15 seconds while visible and when it becomes
 visible again; it reports persisted refunds associated with admin refund
 operations, not independently created Stripe refunds. Gross includes all

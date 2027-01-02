@@ -9,6 +9,7 @@ select
   round(b.pro_payout * b.cancellation_fee / nullif(b.total_amount, 0), 2) as pro_share,
   case
     when o.status = 'paid_out' then 'already paid'
+    when b.dispute_status in ('opened', 'refunded') then 'check the bank dispute first'
     when b.refunded_amount <> b.total_amount - b.cancellation_fee then 'check the refund first'
     when o.id is null then 'pay the Pro (no ledger row)'
     else 'pay the Pro'

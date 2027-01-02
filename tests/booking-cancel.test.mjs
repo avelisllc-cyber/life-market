@@ -9,6 +9,7 @@ const mocks = {
   'stripe': 'export default class Stripe { constructor() { return globalThis.bookingStripe; } }',
   '@/lib/supabase/service': 'export const getServiceClient = () => globalThis.bookingService;',
   '@/lib/stripe-config': 'export const configuredStripeKey = () => "sk_test_dummy";',
+  '@/lib/admin-alerts': 'export const sendAdminAlert = async () => true; export const reportUnconfirmedPayment = async () => {};',
 };
 const sources = {
   '@/lib/booking-holds': '../lib/booking-holds.ts',
