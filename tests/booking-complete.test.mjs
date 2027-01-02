@@ -27,10 +27,10 @@ const { POST } = await import('../app/api/bookings/complete/route.ts');
 const DAY_BEFORE = '2027-01-10T07:59:00Z';
 const SERVICE_DAY = '2027-01-10T08:00:00Z';
 
-async function confirm(user, role) {
+async function confirm(user, role, extra = {}) {
   const response = await POST({
     headers: new Headers({ authorization: `Bearer ${user}` }),
-    json: async () => ({ bookingId: ID, role }),
+    json: async () => ({ bookingId: ID, role, ...extra }),
   });
   return { status: response.status, body: await response.json() };
 }
@@ -76,6 +76,13 @@ test('a Pro cannot restart the 72 hour window by confirming twice', async (t) =>
   const marked = world.booking.marked_done_at;
   assert.equal((await confirm('pro-user', 'pro')).status, 409);
   assert.equal(world.booking.marked_done_at, marked);
+});
+
+test('a review sent while confirming is ignored', async (t) => {
+  const world = setup(t, SERVICE_DAY);
+  assert.equal((await confirm('customer', 'customer', { rating: 5, comment: 'Great' })).status, 200);
+  assert.equal(world.booking.customer_rating, undefined);
+  assert.equal(world.tables.reviews, undefined);
 });
 
 test('a cancelled booking cannot be completed', async (t) => {

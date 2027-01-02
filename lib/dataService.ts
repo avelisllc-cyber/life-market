@@ -1340,6 +1340,8 @@ export async function loadCustomerReviews(): Promise<DataServiceResult<CustomerR
   return { ok: true, data: reviews, mode: 'supabase' };
 }
 
+// Keeps a review on this device only (preview mode). Signed-in reviews are
+// written by the server, in /api/bookings/review.
 export async function saveCustomerReview(
   review: CustomerReviewData
 ): Promise<DataServiceResult> {
@@ -1348,35 +1350,7 @@ export async function saveCustomerReview(
     review,
     ...localReviews.filter((item) => item.bookingCode !== review.bookingCode),
   ]);
-  const context = await authenticatedContext();
-  if (!context) return { ok: true, mode: 'local' };
-
-  const { data: booking, error: bookingError } = await context.supabase
-    .from('bookings')
-    .select('id')
-    .eq('code', review.bookingCode)
-    .maybeSingle();
-  if (bookingError) {
-    return { ok: false, error: bookingError.message, mode: 'local' };
-  }
-  if (!booking) {
-    return { ok: false, error: 'The completed booking is not available in Supabase.', mode: 'local' };
-  }
-
-  const { error } = await context.supabase.from('reviews').upsert({
-    id: review.id,
-    booking_id: booking.id,
-    booking_code: review.bookingCode,
-    customer_id: context.userId,
-    provider_id: review.providerId,
-    reviewer_name: review.name,
-    rating: review.rating,
-    service: review.service,
-    comment: review.text,
-  }, { onConflict: 'booking_id' });
-  return error
-    ? { ok: false, error: error.message, mode: 'local' }
-    : { ok: true, mode: 'supabase' };
+  return { ok: true, mode: 'local' };
 }
 
 export async function loadSavedAddresses(userId: string): Promise<DataServiceResult<SavedAddressData[]>> {
@@ -1808,17 +1782,6 @@ async function syncCustomerData(
     window.dispatchEvent(new CustomEvent('life-market:bookings-change', {
       detail: { removedBookingCodes, reconciledBookings },
     }));
-  }
-
-  const completedCodes = new Set(
-    localBookings
-      .filter((booking) => booking.status === 'Completed')
-      .map((booking) => booking.code)
-  );
-  for (const review of readLocalRecords<CustomerReviewData>(REVIEWS_KEY)) {
-    if (!completedCodes.has(review.bookingCode) || review.providerId.startsWith('sample-')) continue;
-    const result = await saveCustomerReview(review);
-    if (!result.ok) errors.push(`Review ${review.bookingCode}: ${result.error ?? 'Unknown error'}`);
   }
 
   return errors.length > 0

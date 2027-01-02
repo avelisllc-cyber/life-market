@@ -18,8 +18,6 @@ type BookingRow = {
   customer_completed_at: string | null;
   marked_done_at: string | null;
   auto_completed: boolean | null;
-  customer_rating: number | null;
-  customer_review: string | null;
   total_amount: number | null;
   platform_fee: number | null;
   pro_payout: number | null;
@@ -89,7 +87,7 @@ export async function POST(request: NextRequest) {
 
   const { data: booking, error: bookingError } = await service
     .from('bookings')
-    .select('id, code, customer_id, provider_id, customer_name, provider_name, status, payment_status, pro_completed_at, customer_completed_at, marked_done_at, auto_completed, customer_rating, customer_review, total_amount, platform_fee, pro_payout, completed_at, accepted_date, preferred_date, service_date')
+    .select('id, code, customer_id, provider_id, customer_name, provider_name, status, payment_status, pro_completed_at, customer_completed_at, marked_done_at, auto_completed, total_amount, platform_fee, pro_payout, completed_at, accepted_date, preferred_date, service_date')
     .eq('id', bookingId)
     .maybeSingle();
   if (bookingError || !booking) {
@@ -135,7 +133,7 @@ export async function POST(request: NextRequest) {
   };
 
   if (role === 'pro') {
-    // Pros may only mark their own completion; they CANNOT submit ratings/reviews.
+    // Pros may only mark their own completion.
     if (!isPro) {
       return NextResponse.json({ error: 'Only the assigned Pro can confirm job completion.' }, { status: 403 });
     }
@@ -170,7 +168,7 @@ export async function POST(request: NextRequest) {
 
   // role === 'customer'
   if (!isCustomer) {
-    return NextResponse.json({ error: 'Only the customer can confirm job completion and submit a review.' }, { status: 403 });
+    return NextResponse.json({ error: 'Only the customer can confirm job completion.' }, { status: 403 });
   }
   // Customer can confirm while the job is still awaiting the other party
   // ('confirmed') or after the pro has marked it done ('pending_confirmation').
@@ -181,15 +179,6 @@ export async function POST(request: NextRequest) {
   if (!canConfirm) {
     return NextResponse.json({ error: 'Job completion requires a paid, confirmed booking.' }, { status: 409 });
   }
-  const rating = typeof body.rating === 'number' ? body.rating : null;
-  const comment = typeof body.comment === 'string' ? body.comment.trim() : '';
-  if (rating != null && (!Number.isFinite(rating) || rating < 1 || rating > 5)) {
-    return NextResponse.json({ error: 'Rating must be between 1 and 5.' }, { status: 400 });
-  }
-  if (comment && comment.length > 500) {
-    return NextResponse.json({ error: 'Comment is required (max 500 characters).' }, { status: 400 });
-  }
-
   if (!serviceDateReached(serviceDay)) {
     return NextResponse.json({ error: TOO_EARLY }, { status: 409 });
   }
@@ -205,39 +194,15 @@ export async function POST(request: NextRequest) {
     // pending_confirmation; it becomes Completed only when both confirm.
     status: both ? 'completed' : 'pending_confirmation',
     ...(both ? { completed_at: now } : {}),
-    ...(rating != null ? { customer_rating: rating } : {}),
-    ...(comment ? { customer_review: comment } : {}),
   }, 'customer_id', b.customer_id);
   if (result.failure) return result.failure;
   const bothConfirmed = result.status === 'completed';
-
-  // Only upsert a review when the customer actually supplied a rating + comment.
-  if (rating != null && comment) {
-    const { error: reviewError } = await service
-      .from('reviews')
-      .upsert({
-        id: `review-${b.code}`,
-        booking_id: b.id,
-        booking_code: b.code,
-        customer_id: b.customer_id,
-        provider_id: b.provider_id,
-        reviewer_name: b.customer_name ?? 'Customer',
-        rating,
-        service: b.provider_name ? `${b.provider_name} service` : '',
-        comment,
-      }, { onConflict: 'booking_id' });
-    if (reviewError) {
-      return NextResponse.json({ error: 'Review could not be saved.' }, { status: 503 });
-    }
-  }
 
   return NextResponse.json({
     ok: true,
     message: bothConfirmed ? 'Both parties confirmed job completion.' : 'Job completion confirmed by customer.',
     customer_completed_at: now,
     completed_at: bothConfirmed ? now : b.completed_at,
-    customer_rating: rating ?? undefined,
-    customer_review: comment ?? undefined,
     status: result.status,
     bothConfirmed,
   });

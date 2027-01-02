@@ -6,10 +6,18 @@ function fakeService(tables) {
     const filters = [];
     let patch = null;
     let insert = null;
+    let added = null;
     let single = false;
     let max = Infinity;
     const run = () => {
       const all = tables[table] ??= [];
+      if (added) {
+        // Like the database: one row per id and one review per booking.
+        const taken = all.some((row) => row.id === added.id || (table === 'reviews' && row.booking_id === added.booking_id));
+        if (taken) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+        all.push({ ...added });
+        return { data: null, error: null };
+      }
       if (insert) {
         if (!all.some((row) => row[insert.key] === insert.values[insert.key])) all.push({ ...insert.values });
         return { data: null, error: null };
@@ -24,6 +32,7 @@ function fakeService(tables) {
       order: () => query,
       or: () => query,
       update: (values) => { patch = values; return query; },
+      insert: (values) => { added = values; return query; },
       upsert: (values, options) => { insert = { values, key: options.onConflict }; return query; },
       eq: (key, value) => { filters.push((row) => row[key] === value); return query; },
       is: (key, value) => { filters.push((row) => (row[key] ?? null) === value); return query; },

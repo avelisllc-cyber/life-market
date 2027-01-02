@@ -3521,13 +3521,7 @@ export default function HomePage() {
       "life-market-customer-reviews",
       JSON.stringify(nextReviews),
     );
-    void saveCustomerReview(review).then((result) => {
-      if (!result.ok) {
-        setStatusMsg(
-          `Review saved on this device, but could not sync: ${result.error ?? "Unknown error"}`,
-        );
-      }
-    });
+    void saveCustomerReview(review);
     const provider = providers.find((item) => item.id === booking.providerId);
     if (provider) {
       const count = Math.max(0, provider.review_count);
@@ -3910,11 +3904,83 @@ export default function HomePage() {
     }
   }
 
-  async function confirmCustomerCompletion(
+  async function submitCustomerReview(
     code: string,
-    rating?: number,
-    comment?: string,
+    rating: number,
+    comment: string,
   ) {
+    if (completionInFlight) return;
+    const booking = bookings.find((item) => item.code === code);
+    if (!booking) return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      booking.id || "",
+    );
+    if (!isSupabaseConfigured || !booking.id || !isUuid) {
+      saveReview(code);
+      return;
+    }
+    setCompletionInFlight(true);
+    try {
+      const token = (await getSupabaseClient()?.auth.getSession())?.data.session?.access_token;
+      if (!token) {
+        setStatusMsg("Sign in required to submit a review.");
+        return;
+      }
+      const response = await fetch(`/api/bookings/review`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ bookingId: booking.id, rating, comment }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        customer_rating?: number;
+        customer_review?: string;
+      };
+      // An "already reviewed" answer also returns the saved review.
+      if (data.customer_rating && data.customer_review) {
+        commitBookings(
+          bookingsRef.current.map((item) =>
+            item.code === code
+              ? {
+                  ...item,
+                  customerRating: data.customer_rating,
+                  customerReview: data.customer_review,
+                }
+              : item,
+          ),
+        );
+      }
+      if (!response.ok) {
+        setStatusMsg(data.error ?? "Could not submit your review.");
+        return;
+      }
+      setReviewDrafts((current) => {
+        const nextDrafts = { ...current };
+        delete nextDrafts[code];
+        return nextDrafts;
+      });
+      recordNotification(
+        "review",
+        t("Review submitted"),
+        t("Your review for {name} was saved.", { name: booking.providerName }),
+        {
+          bookingId: booking.id,
+          bookingCode: booking.code,
+          providerId: booking.providerId,
+        },
+      );
+      setStatusMsg("Thanks for sharing your review.");
+    } catch {
+      setStatusMsg("Could not submit your review.");
+    } finally {
+      setCompletionInFlight(false);
+    }
+  }
+
+  async function confirmCustomerCompletion(code: string) {
     if (completionInFlight) return;
     const booking = bookings.find((item) => item.code === code);
     if (!booking) return;
@@ -3938,12 +4004,7 @@ export default function HomePage() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          bookingId: booking.id || "",
-          role: "customer",
-          rating,
-          comment: comment ?? "",
-        }),
+        body: JSON.stringify({ bookingId: booking.id || "", role: "customer" }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
@@ -3952,8 +4013,6 @@ export default function HomePage() {
       }
       const data = (await response.json()) as {
         customer_completed_at?: string;
-        customer_rating?: number;
-        customer_review?: string;
         status?: string;
         bothConfirmed?: boolean;
       };
@@ -3962,8 +4021,6 @@ export default function HomePage() {
           ? ({
               ...item,
               customerCompletedAt: data.customer_completed_at ?? item.customerCompletedAt,
-              customerRating: data.customer_rating ?? item.customerRating,
-              customerReview: data.customer_review ?? item.customerReview,
               status:
                 data.status === 'completed'
                   ? "Completed"
@@ -4008,13 +4065,6 @@ export default function HomePage() {
           );
         })();
       }
-      if (rating != null && comment && comment.trim()) {
-        setReviewDrafts((current) => {
-          const nextDrafts = { ...current };
-          delete nextDrafts[code];
-          return nextDrafts;
-        });
-      }
       const updated = next.find((item) => item.code === code);
       if (updated) {
         recordNotification(
@@ -4025,16 +4075,6 @@ export default function HomePage() {
             : t("You confirmed job completion"),
           { bookingId: updated.id, bookingCode: updated.code },
         );
-        if (rating != null && comment && comment.trim()) {
-          recordNotification(
-            "review",
-            t("Review submitted"),
-            t("Your review for {name} was saved.", {
-              name: updated.providerName,
-            }),
-            { bookingId: updated.id, bookingCode: updated.code },
-          );
-        }
       }
     } catch {
       setStatusMsg("Could not confirm job completion.");
@@ -8365,7 +8405,7 @@ onClick={async () => {
                             !reviewDrafts[booking.code]?.comment.trim()
                           }
                           onClick={() =>
-                            confirmCustomerCompletion(
+                            submitCustomerReview(
                               booking.code,
                               reviewDrafts[booking.code]?.rating ?? 5,
                               reviewDrafts[booking.code]?.comment ?? "",
