@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const mocks = {
   'next/server': 'export class NextRequest {} export const NextResponse = { json: (body, init) => Response.json(body, init) };',
-  'stripe': 'export default class Stripe {}',
+  'stripe': 'export default class Stripe { constructor() { return globalThis.limitTestStripe; } }',
   '@supabase/supabase-js': 'export const createClient = () => globalThis.limitTestPublicClient;',
   '@/lib/supabase/commission-rates': 'export const getCommissionRates = async () => ({ Bronze: 0.18, Silver: 0.16, Gold: 0.15 });',
   '@/lib/supabase/env': 'export const getSupabaseEnvironment = () => ({ url: "https://example.test", anonKey: "test-key" });',
@@ -30,6 +30,7 @@ registerHooks({
 });
 const { POST: reserve } = await import('../app/api/bookings/route.ts');
 const { forPro, PRO_BOOKING_COLUMNS } = await import('../lib/lifemarket/pro-bookings.ts');
+const { POST: checkout } = await import('../app/api/checkout/route.ts');
 
 const futureDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
 const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
@@ -46,7 +47,13 @@ function world(rows) {
   globalThis.limitTestService = {
     auth: { getUser: async () => ({ data: { user: { id: 'customer-1' } }, error: null }) },
     rpc: async () => ({ data: [], error: null }),
-    from() {
+    from(table) {
+      if (table === 'pros_public') {
+        return {
+          select() { return this; }, eq() { return this; },
+          async maybeSingle() { return { data: globalThis.limitTestProGone ? null : { id: 'pro-1' }, error: null }; },
+        };
+      }
       const filters = [];
       let patch = null;
       let added = null;
@@ -68,6 +75,8 @@ function world(rows) {
         update: (values) => { patch = values; return query; },
         eq: (key, value) => { filters.push((row) => row[key] === value); return query; },
         gte: (key, value) => { filters.push((row) => row[key] >= value); return query; },
+        gt: (key, value) => { filters.push((row) => row[key] > value); return query; },
+        is: (key, value) => { filters.push((row) => (row[key] ?? null) === value); return query; },
         maybeSingle: () => { single = true; return query; },
         single: () => { single = true; return query; },
         then: (resolve, reject) => Promise.resolve().then(run).then(resolve, reject),
@@ -164,6 +173,82 @@ test('a hold is not renewed when hours or add-ons differ, or cleanup has claimed
 test('renewing an expired hold also respects the limit', async () => {
   const rows = world([expired(), hold('LM-1'), hold('LM-2'), hold('LM-3')]);
   assert.equal((await renew()).status, 429);
+  assert.ok(Date.parse(rows[0].hold_expires_at) < Date.now());
+});
+
+// "Resume Stripe checkout" on My Bookings sends only the booking ID.
+const BOOKING_ID = '00000000-0000-4000-8000-000000000001';
+
+function resumeWorld(changes = {}, { session = 'open', proGone = false, others = [] } = {}) {
+  globalThis.limitTestProGone = proGone;
+  globalThis.limitTestStripe = { checkout: { sessions: {
+    retrieve: async () => ({ id: 'cs_1', status: session, url: 'https://checkout.example.test/old', metadata: { booking_id: BOOKING_ID } }),
+    create: async () => ({ id: 'cs_new', status: 'open', url: 'https://checkout.example.test/new' }),
+  } } };
+  return world([expired({ id: BOOKING_ID, stripe_checkout_session_id: 'cs_1', ...changes }), ...others]);
+}
+
+function resume() {
+  process.env.NEXT_PUBLIC_APP_URL = 'https://example.test';
+  return checkout({
+    headers: new Headers({ Authorization: 'Bearer test-token' }),
+    json: async () => ({ bookingId: BOOKING_ID }),
+  });
+}
+
+test('resuming an expired hold renews it and opens checkout at the accepted price', async () => {
+  for (const [changes, url] of [
+    [{}, 'https://checkout.example.test/old'],
+    [{ stripe_checkout_session_id: null }, 'https://checkout.example.test/new'],
+  ]) {
+    const rows = resumeWorld(changes);
+    const response = await resume();
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).url, url);
+    assert.ok(Date.parse(rows[0].hold_expires_at) > Date.now());
+    assert.equal(rows[0].total_amount, 105);
+  }
+});
+
+test('a hold that cannot be renewed tells the customer to book again', async () => {
+  for (const [changes, options] of [
+    [{ created_at: ago(61) }],
+    [{ hold_expiration_processing: true }],
+    [{ status: 'cancelled' }],
+    [{ preferred_date: '2020-01-01' }],
+    [{}, { proGone: true }],
+    [{}, { session: 'expired' }],
+  ]) {
+    const rows = resumeWorld(changes, options);
+    const before = rows[0].hold_expires_at;
+    const response = await resume();
+    const label = JSON.stringify([changes, options]);
+    assert.equal(response.status, 409, label);
+    const body = await response.json();
+    assert.equal(body.holdEnded, true, label);
+    assert.match(body.error, /book again/, label);
+    assert.equal(rows[0].hold_expires_at, before, label);
+  }
+});
+
+test('a customer who has paid is never told to book again', async () => {
+  for (const [changes, options, message] of [
+    [{ hold_expiration_processing: true, created_at: ago(120) }, { session: 'complete' }, /being processed/],
+    [{ status: 'cancelled' }, { session: 'complete' }, /being processed/],
+    [{ status: 'confirmed', payment_status: 'paid' }, {}, /already paid/],
+  ]) {
+    resumeWorld(changes, options);
+    const response = await resume();
+    const body = await response.json();
+    assert.equal(response.status, 409);
+    assert.match(body.error, message);
+    assert.equal(body.holdEnded, undefined);
+  }
+});
+
+test('resuming also respects the limit of three active holds', async () => {
+  const rows = resumeWorld({}, { others: [hold('LM-1'), hold('LM-2'), hold('LM-3')] });
+  assert.equal((await resume()).status, 429);
   assert.ok(Date.parse(rows[0].hold_expires_at) < Date.now());
 });
 

@@ -1785,6 +1785,7 @@ export default function HomePage() {
   const [checkoutWarning, setCheckoutWarning] = useState("");
   const checkoutInFlightRef = useRef(false);
   const pendingCheckoutRef = useRef<LocalBooking | null>(null);
+  const bookingsNoticeRef = useRef<HTMLParagraphElement>(null);
   const [completionInFlight, setCompletionInFlight] = useState(false);
   const [providerPayouts, setProviderPayouts] = useState<Array<{
     id: string;
@@ -2971,6 +2972,11 @@ export default function HomePage() {
       window.clearTimeout(timer);
     };
   }, [stripeReturn, accountAuthReady, accountUserId, accountPro?.id]);
+
+  // My Bookings is long too: a button far down the list must show its message.
+  useEffect(() => {
+    if (isBookingsOpen && statusMsg) bookingsNoticeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [isBookingsOpen, statusMsg]);
 
   // The Pro screen is long, so bring a new message into view.
   useEffect(() => {
@@ -4561,8 +4567,16 @@ export default function HomePage() {
       mode?: string;
       url?: string;
       error?: string;
+      holdEnded?: boolean;
     };
     if (!response.ok || data.mode !== "stripe" || !data.url) {
+      if (data.holdEnded) {
+        // The ended hold would otherwise stay listed and mark its slot as booked.
+        commitBookings(
+          bookingsRef.current.filter((item) => item.code !== booking.code),
+        );
+        setAvailabilityTick((tick) => tick + 1);
+      }
       throw new Error(data.error ?? "Could not start Stripe checkout.");
     }
     window.location.assign(data.url);
@@ -7803,8 +7817,9 @@ onClick={async () => {
             <div className="space-y-3 p-4">
               {statusMsg && (
                 <p
+                  ref={bookingsNoticeRef}
                   role="status"
-                  className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800"
+                  className="scroll-mt-24 rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800"
                 >
                   {displayNotice(statusMsg)}
                 </p>
@@ -8255,6 +8270,8 @@ onClick={async () => {
                               disabled={isCheckoutLoading}
                               onClick={() => {
                                 if (checkoutInFlightRef.current) return;
+                                // Cleared first so that a repeated notice is shown again.
+                                setStatusMsg("");
                                 void runCheckoutAction(async () => {
                                   await beginStripeCheckout(booking);
                                   return true;

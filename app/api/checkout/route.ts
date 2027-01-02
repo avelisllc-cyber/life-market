@@ -7,6 +7,13 @@ import { getSupabaseEnvironment } from '@/lib/supabase/env';
 import { getServiceClient } from '@/lib/supabase/service';
 import { configuredStripeKey, configuredWebhookSecret } from '@/lib/stripe-config';
 import { checkoutReadiness } from '@/lib/checkout-readiness';
+import { developmentHoldCleanupEnabled, scheduleDevelopmentHoldCleanup } from '@/lib/booking-cron';
+import { cleanupBookingHolds } from '@/lib/booking-holds';
+import { losAngelesToday } from '@/lib/lifemarket/availability';
+import {
+  ALREADY_PAID_MESSAGE, HOLD_ENDED_MESSAGE, HOLD_LIMIT_MESSAGE, HOLD_RENEW_WINDOW_MS,
+  PAYMENT_PROCESSING_MESSAGE, renewExpiredHold,
+} from '@/lib/booking-limits';
 
 export async function GET() {
   return NextResponse.json(checkoutReadiness());
@@ -71,30 +78,67 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid booking ID.' }, { status: 400 });
   }
   const { data: booking, error } = await service.from('bookings')
-    .select('id, code, customer_id, provider_name, status, payment_status, payment_mode, total_amount, selected_package, stripe_checkout_session_id, hold_expires_at, checkout_parameters, hold_expiration_processing')
+    .select('id, code, created_at, customer_id, provider_id, provider_name, status, payment_status, payment_mode, total_amount, selected_package, preferred_date, alternate_date, stripe_checkout_session_id, hold_expires_at, checkout_parameters, hold_expiration_processing')
     .eq('id', bookingId).eq('customer_id', auth.user.id).maybeSingle();
   if (error) {
     console.error('Could not load checkout booking:', error.message);
     return NextResponse.json({ error: 'Could not verify the booking.' }, { status: 503 });
   }
-  if (!booking || !['pending', 'pending_payment'].includes(booking.status) ||
-      booking.payment_status !== 'pending' || booking.payment_mode !== 'stripe' ||
-      booking.hold_expiration_processing ||
-      (booking.status === 'pending_payment' && (!booking.hold_expires_at || Date.parse(booking.hold_expires_at) <= Date.now()))) {
-    return NextResponse.json({ error: 'The booking is unavailable or its hold has expired.' }, { status: 409 });
-  }
+  const conflict = (message: string) => NextResponse.json({ error: message }, { status: 409 });
+  const unavailable = () => conflict('The booking is unavailable or its hold has expired.');
+  // `holdEnded` tells the site to drop its copy of the hold.
+  const holdEnded = () => NextResponse.json({ error: HOLD_ENDED_MESSAGE, holdEnded: true }, { status: 409 });
+  if (!booking || booking.payment_mode !== 'stripe') return unavailable();
+  if (booking.payment_status === 'paid') return conflict(ALREADY_PAID_MESSAGE);
+  if (booking.payment_status !== 'pending') return unavailable();
+  const holdOver = Date.parse(booking.hold_expires_at ?? '') <= Date.now();
+  const cancelledHold = booking.status === 'cancelled' && holdOver;
+  if (!cancelledHold && !['pending', 'pending_payment'].includes(booking.status)) return unavailable();
   const stripe = new Stripe(key);
+  let existing: Stripe.Checkout.Session | null = null;
   if (booking.stripe_checkout_session_id) {
     try {
-      const existing = await stripe.checkout.sessions.retrieve(booking.stripe_checkout_session_id);
-      if (existing.status === 'open' && existing.url && existing.metadata?.booking_id === booking.id) {
-        return NextResponse.json({ mode: 'stripe', url: existing.url });
-      }
-      return NextResponse.json({ error: 'This checkout session is no longer open.' }, { status: 409 });
+      existing = await stripe.checkout.sessions.retrieve(booking.stripe_checkout_session_id);
     } catch (error) {
       console.error('Could not retrieve Stripe checkout:', error);
       return NextResponse.json({ error: 'Could not resume Stripe checkout.' }, { status: 502 });
     }
+  }
+  // Stripe can know about a payment before our records do: never ask to book again then.
+  if (existing?.status === 'complete') return conflict(PAYMENT_PROCESSING_MESSAGE);
+  if (cancelledHold) return holdEnded();
+  if (booking.status === 'pending_payment' && holdOver) {
+    // The customer's own abandoned hold: renew it at the price they already accepted.
+    const today = losAngelesToday();
+    if (!(Date.now() - Date.parse(booking.created_at) < HOLD_RENEW_WINDOW_MS) ||
+        (existing && existing.status !== 'open') ||
+        !(booking.preferred_date > today) || (booking.alternate_date && booking.alternate_date <= today)) {
+      return holdEnded();
+    }
+    const { data: pro, error: proError } = await service.from('pros_public')
+      .select('id').eq('id', booking.provider_id).eq('status', 'approved').maybeSingle();
+    if (proError) {
+      console.error('Could not check the Pro before renewing a hold:', proError.message);
+      return NextResponse.json({ error: 'Could not verify the booking.' }, { status: 503 });
+    }
+    if (!pro) return holdEnded();
+    const renewed = await renewExpiredHold(service, booking, auth.user.id);
+    if (renewed === 'limit') return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
+    if (renewed === 'gone') return holdEnded();
+    if (renewed === 'failed') return NextResponse.json({ error: 'Could not refresh the expired hold. Please retry.' }, { status: 503 });
+    booking.hold_expires_at = renewed.holdExpiresAt;
+    if (developmentHoldCleanupEnabled(key)) {
+      scheduleDevelopmentHoldCleanup(booking.id, renewed.holdExpiresAt, () =>
+        cleanupBookingHolds(service, new Stripe(key), booking.id));
+    }
+  } else if (booking.hold_expiration_processing || (booking.status === 'pending_payment' && !booking.hold_expires_at)) {
+    return unavailable();
+  }
+  if (existing) {
+    if (existing.status === 'open' && existing.url && existing.metadata?.booking_id === booking.id) {
+      return NextResponse.json({ mode: 'stripe', url: existing.url });
+    }
+    return conflict('This checkout session is no longer open.');
   }
   if (booking.status !== 'pending_payment') {
     return NextResponse.json({ error: 'This older booking needs support before checkout.' }, { status: 409 });

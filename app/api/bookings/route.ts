@@ -12,7 +12,10 @@ import { developmentHoldCleanupEnabled, scheduleDevelopmentHoldCleanup } from '@
 import { cleanupBookingHolds } from '@/lib/booking-holds';
 import { checkoutReadiness } from '@/lib/checkout-readiness';
 import { losAngelesToday } from '@/lib/lifemarket/availability';
-import { countUnpaidHolds, HOLD_LIMIT_MESSAGE, HOLD_RENEW_WINDOW_MS, MAX_ACTIVE_HOLDS, MAX_UNPAID_PER_DAY } from '@/lib/booking-limits';
+import {
+  countUnpaidHolds, HOLD_ENDED_MESSAGE, HOLD_LIMIT_MESSAGE, HOLD_RENEW_WINDOW_MS,
+  MAX_ACTIVE_HOLDS, MAX_UNPAID_PER_DAY, renewExpiredHold,
+} from '@/lib/booking-limits';
 
 function holdExpiredReleasable(
   booking: {
@@ -216,36 +219,11 @@ export async function POST(request: NextRequest) {
       // customer, price) still matches: this is the customer's own abandoned
       // hold. Re-extend its hold so they can resume checkout on the same
       // booking instead of getting a spurious 409 or orphaning the slot.
-      const before = await countUnpaidHolds(service, auth.user.id);
-      if (!before) return NextResponse.json({ error: 'Could not check your unpaid bookings. Please retry.' }, { status: 503 });
-      if (before.active >= MAX_ACTIVE_HOLDS) return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
-      const newHold = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-      const { data: refreshed, error: refreshError } = await service.from('bookings')
-        .update({ hold_expires_at: newHold })
-        .eq('id', existing.id)
-        .eq('code', existing.code)
-        .eq('customer_id', auth.user.id)
-        .eq('provider_id', providerId)
-        .eq('status', 'pending_payment')
-        .eq('payment_status', 'pending')
-        // Once the cleanup job has claimed a hold it will be cancelled: do not extend it.
-        .eq('hold_expiration_processing', false)
-        .select('id, hold_expires_at').maybeSingle();
-      if (refreshError) {
-        console.error('Could not re-extend expired booking hold:', refreshError.message);
-        return NextResponse.json({ error: 'Could not refresh the expired hold. Please retry.' }, { status: 503 });
-      }
-      if (!refreshed) return NextResponse.json({ error: 'This payment hold has expired. Please book again.' }, { status: 409 });
-      // Count again now that the hold is written, so parallel requests cannot pass the limit.
-      const after = await countUnpaidHolds(service, auth.user.id);
-      if (after && after.active > MAX_ACTIVE_HOLDS) {
-        const { error: undoError } = await service.from('bookings')
-          .update({ hold_expires_at: existing.hold_expires_at })
-          .eq('id', existing.id).eq('status', 'pending_payment').eq('payment_status', 'pending');
-        if (undoError) console.error('Could not undo a booking hold over the limit:', undoError.message);
-        return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
-      }
-      booking = { ...existing, hold_expires_at: refreshed.hold_expires_at };
+      const renewed = await renewExpiredHold(service, existing, auth.user.id);
+      if (renewed === 'limit') return NextResponse.json({ error: HOLD_LIMIT_MESSAGE }, { status: 429 });
+      if (renewed === 'gone') return NextResponse.json({ error: HOLD_ENDED_MESSAGE }, { status: 409 });
+      if (renewed === 'failed') return NextResponse.json({ error: 'Could not refresh the expired hold. Please retry.' }, { status: 503 });
+      booking = { ...existing, hold_expires_at: renewed.holdExpiresAt };
     }
   }
   if (!booking) {
