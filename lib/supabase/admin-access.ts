@@ -1,12 +1,8 @@
-// Where money problems are reported.
-export const ADMIN_ALERT_EMAIL = 'avelis.llc@gmail.com';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
-const ADMIN_EMAILS = new Set([ADMIN_ALERT_EMAIL]);
-
-export function isAdminEmail(email: unknown): boolean {
-  return typeof email === 'string' && ADMIN_EMAILS.has(email.trim().toLowerCase());
-}
-
-export function hasAdminAccess(email: unknown, role: unknown): boolean {
-  return role === 'admin' || isAdminEmail(email);
+// The database alone decides who is an admin, with the same rule its row level
+// security uses. `client` must carry the user's own session.
+export async function checkIsAdmin(client: Pick<SupabaseClient, 'rpc'>) {
+  const { data, error } = await client.rpc('is_life_market_admin');
+  return { isAdmin: !error && data === true, error };
 }

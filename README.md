@@ -16,11 +16,18 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Tests
+
+Run `npm test`. It needs Node.js 23.6 or newer (or 22.18+), which can load the
+TypeScript sources directly. The tests use fake Supabase, Stripe and email
+clients, so no live service is contacted.
+
 ## Local Admin Console
 
-The Admin Console is available only to authenticated users whose `profiles.role`
-is `admin`, or whose email is on the configured admin allowlist. The role is
-checked on the server and revalidated in the browser after authentication or
+The Admin Console is available only to authenticated users whom the database
+accepts as admins (`is_life_market_admin()`): after `phase_ao`, those whose
+`profiles.role` is `admin`. See step 5 of `SUPABASE_SETUP.md` to grant it. This
+is checked on the server and revalidated in the browser after authentication or
 profile changes. Overview quick actions open the corresponding console tabs.
 The Bookings & Disputes tab has separate bookings and dispute-case sections and reads
 booking snapshots and related Pro and account profiles under the admin RLS policies in `phase_e_schema_rls.sql` and

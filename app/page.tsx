@@ -1119,7 +1119,7 @@ function ProBadgePill({ badge }: { badge: ProBadgeTier }) {
     badge === "gold" ? "#d97706" : badge === "silver" ? "#64748b" : "#c2410c";
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-extrabold tracking-wide ${details[badge].className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-extrabold tracking-wide ${details[badge].className}`}
     >
       <svg
         viewBox="0 0 16 16"
@@ -1172,7 +1172,7 @@ function ProBadgeProgress({
           </span>
         </div>
         {result.nextTier && (
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
             Next: {result.nextTier}
           </span>
         )}
@@ -1234,7 +1234,7 @@ function ProBadgeProgress({
             ).map(([tier, jobs, rating, reviews, cancellations]) => (
               <div
                 key={tier}
-                className="min-w-0 break-words rounded-xl bg-slate-50 p-2.5 text-[10px] leading-relaxed text-slate-600"
+                className="min-w-0 break-words rounded-xl bg-slate-50 p-2.5 text-[11px] leading-relaxed text-slate-600"
               >
                 <p className="font-extrabold text-slate-900">{tier}</p>
                 <p>{jobs} bookings</p>
@@ -1244,7 +1244,7 @@ function ProBadgeProgress({
               </div>
             ))}
           </div>
-          <p className="mt-2 min-w-0 break-words text-[10px] leading-relaxed text-slate-500">
+          <p className="mt-2 min-w-0 break-words text-[11px] leading-relaxed text-slate-500">
             All tiers also require an approved Pro profile and verified
             insurance. CSLB-regulated categories require an active verified CSLB
             license. Cancellation rate is cancelled bookings divided by
@@ -1372,7 +1372,7 @@ function ChecklistPanel({
         <div className="flex flex-wrap items-center gap-1 min-w-0">
           <p className="text-xs font-bold text-slate-800">{known(title)}</p>
           {optional && (
-            <span className="shrink-0 text-[10px] font-bold text-slate-500">
+            <span className="shrink-0 text-[11px] font-bold text-slate-500">
               {t("Optional")}
             </span>
           )}
@@ -2985,12 +2985,6 @@ export default function HomePage() {
         if (response.ok) {
           const payload = await response.json().catch(() => ({}));
           const rows = (payload?.bookings ?? []) as unknown as Record<string, unknown>[];
-          if (typeof console !== "undefined") {
-            console.debug("[pro-provider-fallback]", {
-              accountProId: accountPro.id,
-              providerBookingCount: rows.length,
-            });
-          }
           if (rows.length === 0) return;
           const providerLocal = rows.map((row, index) => toLocalRow(row, index));
           setProProviderBookings(providerLocal);
@@ -3014,12 +3008,6 @@ export default function HomePage() {
         if (providerError) throw providerError;
         const providerRows = ((providerBookings ?? []) as unknown as Record<string, unknown>[])
           .map((row) => forPro(row, accountUserIdRef.current ?? ""));
-        if (typeof console !== "undefined") {
-          console.debug("[pro-provider-fallback]", {
-            accountProId: accountPro.id,
-            providerBookingCount: providerRows.length,
-          });
-        }
         if (providerRows.length === 0) return;
         const providerLocal = providerRows.map((row, index) => toLocalRow(row, index));
         setProProviderBookings(providerLocal);
@@ -4097,7 +4085,7 @@ export default function HomePage() {
         void (async () => {
           const uploadResult = await persistProofToStorage(completed.id, completed.serviceProof ?? {});
           if (!uploadResult.ok && typeof console !== 'undefined') {
-            console.warn('[proof] storage upload failed for', completed.code, uploadResult.error);
+            console.warn('[proof] storage upload failed:', uploadResult.error);
           }
           const result = await fetchBookingProofSignedUrls(completed.id);
           if (accountUserIdRef.current == null) return;
@@ -4110,7 +4098,7 @@ export default function HomePage() {
                 if (phase.error) {
                   errors.push(`${phase.kind}: ${phase.error} (storage_path=${phase.storagePath || 'n/a'})`);
                   if (typeof console !== 'undefined') {
-                    console.warn('[proof] completion sign failed', completed.code, phase.kind, phase.error, 'storage_path=', phase.storagePath);
+                    console.warn('[proof] completion sign failed', phase.kind, phase.error);
                   }
                 }
                 if (phase.url) merged[phase.kind] = { dataUrl: phase.url, caption: merged[phase.kind]?.caption ?? '', updatedAt: new Date().toISOString() };
@@ -4340,18 +4328,9 @@ export default function HomePage() {
       // Build a signed URL immediately so the card updates without a reload.
       const supabase = getSupabaseClient();
       if (supabase) {
-        const { data, error } = await supabase.storage
+        const { data } = await supabase.storage
           .from('booking-proofs')
           .createSignedUrl(signInput, 60 * 60);
-        if (typeof console !== 'undefined') {
-          console.debug('[proof] sign', {
-            kind,
-            uploadedStoragePath: uploaded.storagePath,
-            signInput,
-            hasSignedUrl: Boolean(data?.signedUrl),
-            signError: error?.message ?? null,
-          });
-        }
         if (data?.signedUrl) {
           proof[kind] = { dataUrl: data.signedUrl, caption: photo.caption, updatedAt: new Date().toISOString() };
           continue;
@@ -4374,16 +4353,8 @@ export default function HomePage() {
     if (canUpload && booking?.id) {
       // Always move to private storage + booking_proofs; refresh signed URLs immediately.
       const { proof, errors } = await uploadProofsToStorage(booking.id, serviceProof);
-      if (typeof console !== 'undefined') {
-        console.debug('[proof] storage branch', {
-          code,
-          bookingId: booking.id,
-          uploaded: Boolean(proof.before || proof.after),
-          errors,
-        });
-      }
       if (errors.length > 0 && typeof console !== 'undefined') {
-        console.warn('[proof] storage upload warnings for', code, errors);
+        console.warn('[proof] storage upload warnings:', errors.length);
       }
       const hasStored = Boolean(proof.before || proof.after);
       // A new photo that failed to upload is not kept, so it never looks saved.
@@ -5503,7 +5474,7 @@ export default function HomePage() {
                       </p>
                     </div>
                     {providerPayoutsLoading && (
-                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-slate-200 bg-slate-50 text-[10px] font-bold text-slate-500 animate-pulse">
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-500 animate-pulse">
                         Loading payouts…
                       </span>
                     )}
@@ -5720,7 +5691,7 @@ onClick={async () => {
                                     <p className="text-xs font-bold text-slate-900">
                                       {payout.booking_id}
                                     </p>
-                                    <p className="text-[10px] text-slate-500">
+                                    <p className="text-[11px] text-slate-500">
                                       {new Date(payout.created_at).toLocaleDateString()}
                                     </p>
                                   </td>
@@ -5735,7 +5706,7 @@ onClick={async () => {
                                   </td>
                                   <td className="px-4 py-3">
                                     <span
-                                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${statusColor}`}
+                                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${statusColor}`}
                                     >
                                       {statusLabel}
                                     </span>
@@ -5872,7 +5843,7 @@ onClick={async () => {
                               </p>
                             </div>
                             <span
-                              className={`shrink-0 self-start rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                              className={`shrink-0 self-start rounded-full px-2.5 py-1 text-[11px] font-bold ${
                                 booking.status === "Completed"
                                   ? "bg-emerald-100 text-emerald-800"
                                   : booking.status === "Confirmed"
@@ -6066,7 +6037,7 @@ onClick={async () => {
                               onPreview={setImagePreview}
                               locked={Boolean((booking as LocalBooking & { proofLockedAt?: string }).proofLockedAt)}
                             />
-                            <p className="mt-2 text-[10px] text-slate-500">
+                            <p className="mt-2 text-[11px] text-slate-500">
                               {t(
                                 "Before & After Proof is the official completion record.",
                               )}
@@ -6076,7 +6047,7 @@ onClick={async () => {
                               <p className="text-xs font-bold text-sky-900">
                                 {t("Platform message")}
                               </p>
-                              <p className="mt-1 text-[10px] text-slate-500">
+                              <p className="mt-1 text-[11px] text-slate-500">
                                 {t(
                                   "Chat attachments are conversation context.",
                                 )}
@@ -6227,7 +6198,7 @@ onClick={async () => {
                                       sample.id === item.id &&
                                       sample.imageDataUrl === item.imageDataUrl,
                                   ) && (
-                                    <p className="text-[10px] font-bold uppercase text-slate-500">
+                                    <p className="text-[11px] font-bold uppercase text-slate-500">
                                       {t("Example")}
                                     </p>
                                   )}
@@ -6410,7 +6381,7 @@ onClick={async () => {
                       setSearchNotice("");
                     }}
                     placeholder="Enter your ZIP code (e.g., 90001)"
-                    className="h-11 flex-1 min-w-0 rounded-xl border border-slate-300 bg-white/90 px-4 text-sm font-normal outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                    className="h-11 flex-1 min-w-0 rounded-xl border border-slate-300 bg-white/90 px-4 text-sm font-normal outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 max-sm:text-base max-sm:placeholder:text-sm"
                   />
                   <button
                     type="submit"
@@ -6602,7 +6573,7 @@ onClick={async () => {
                           setSearchNotice("");
                         }}
                         placeholder="90012"
-                        className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-10 pr-4 text-sm font-normal outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                        className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-10 pr-4 text-sm font-normal outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 max-sm:text-base"
                       />
                     </span>
                   </label>
@@ -7310,7 +7281,7 @@ onClick={async () => {
                     setSearchNotice("");
                   }}
                   placeholder="90012"
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 max-sm:text-base"
                 />
               </label>
               {searchNotice && (
@@ -7881,7 +7852,7 @@ onClick={async () => {
                                   <span className="mt-1 block break-words text-xs">
                                     <BrandText text={displayNotificationBody(notification)} />
                                   </span>
-                                  <span className="mt-1 block text-[10px] text-slate-500">
+                                  <span className="mt-1 block text-[11px] text-slate-500">
                                     {t(notification.readAt ? "Read" : "Unread")}{" "}
                                     ·{" "}
                                     {new Date(
@@ -7930,7 +7901,7 @@ onClick={async () => {
                                     <p className="text-sm font-bold text-slate-900">
                                       {address.label}
                                       {address.isDefault && (
-                                        <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] text-emerald-700">
+                                        <span className="ml-2 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-700">
                                           {t("Default")}
                                         </span>
                                       )}
@@ -8032,7 +8003,7 @@ onClick={async () => {
                               inputMode="numeric"
                               placeholder={t("LA ZIP")}
                               aria-label={t("Los Angeles ZIP code")}
-                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs max-sm:text-base"
                             />
                           </div>
                           <button
@@ -8118,13 +8089,13 @@ onClick={async () => {
                                   .catch(() => {});
                               }}
                               aria-label={t("Copy")}
-                              className="shrink-0 rounded p-1 text-[10px] font-bold text-slate-500 hover:bg-slate-100"
+                              className="shrink-0 rounded p-1 text-[11px] font-bold text-slate-500 hover:bg-slate-100"
                             >
                               {t("Copy")}
                             </button>
                           </div>
                           <span
-                            className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                            className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
                               booking.status === "Completed"
                                 ? "bg-emerald-100 text-emerald-800"
                                 : booking.status === "Confirmed"
@@ -8204,7 +8175,7 @@ onClick={async () => {
                               return (
                                 <>
                                   <ProBadgePill badge={badge.badge} />
-                                  <span className="shrink-0 text-[10px] text-slate-500">
+                                  <span className="shrink-0 text-[11px] text-slate-500">
                                     {t("{score}/100 trust score", {
                                       score: badge.trustScore,
                                     })}
@@ -8278,7 +8249,7 @@ onClick={async () => {
                         )}
                         {/* Checklists section */}
                         <section className="w-full max-w-full box-border rounded-xl border border-slate-200/70 bg-slate-50/70 min-w-0 overflow-hidden p-3">
-                          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2 flex items-center gap-1">
                             {t("Checklists")}
                           </h4>
                           <div className="grid min-w-0 gap-2">
@@ -8314,7 +8285,7 @@ onClick={async () => {
                         </section>
                         {/* Before & After Proof section */}
                         <section className="w-full max-w-full box-border rounded-xl border border-slate-200/70 bg-slate-50/70 min-w-0 overflow-hidden p-3">
-                          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
                             {t("Before & After Proof")}
                           </h4>
                           <BeforeAfterProofGallery
@@ -8325,7 +8296,7 @@ onClick={async () => {
                             onPreview={setImagePreview}
                             locked={Boolean((booking as LocalBooking & { proofLockedAt?: string }).proofLockedAt)}
                           />
-                          <p className="mt-2 text-[10px] text-slate-500">
+                          <p className="mt-2 text-[11px] text-slate-500">
                             {t(
                               "Before & After Proof is the official completion record.",
                             )}
@@ -8333,10 +8304,10 @@ onClick={async () => {
                         </section>
                         {/* Platform messages section */}
                         <section className="w-full max-w-full box-border rounded-xl border border-slate-200/70 bg-slate-50/70 min-w-0 overflow-hidden p-3">
-                          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
+                          <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
                             {t("Platform messages")}
                           </h4>
-                          <p className="mt-1 text-[10px] text-slate-500">
+                          <p className="mt-1 text-[11px] text-slate-500">
                             {t("Chat attachments are conversation context.")}
                           </p>
                           {booking.messages.length > 0 ? (
@@ -8434,7 +8405,7 @@ onClick={async () => {
                             >
                               {t("Open Dispute")}
                             </button>
-                            <p className="mt-1 text-[10px] text-slate-500">
+                            <p className="mt-1 text-[11px] text-slate-500">
                               <BrandText text={t(
                                 "Open a formal dispute with LifeCrew if something went wrong with this job.",
                               )} />
@@ -8752,7 +8723,7 @@ onClick={async () => {
                           {Math.round(loyalty.platformFeeRate * 100)}% platform
                           commission
                         </p>
-                        <p className="mt-1 text-[10px] text-violet-700">
+                        <p className="mt-1 text-[11px] text-violet-700">
                           {loyalty.visibility} · {loyalty.freeListings} free{" "}
                           listing{loyalty.freeListings === 1 ? "" : "s"}
                         </p>
@@ -8889,7 +8860,7 @@ onClick={async () => {
                         inputMode="numeric"
                         autoComplete="postal-code"
                         placeholder="90012"
-                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm max-sm:text-base"
                       />
                     </label>
                   </div>
@@ -8999,7 +8970,7 @@ onClick={async () => {
                         )} />
                       </p>
                     </div>
-                    <span className="shrink-0 rounded-full bg-white px-2 py-1 text-[10px] font-bold text-sky-700">
+                    <span className="shrink-0 rounded-full bg-white px-2 py-1 text-[11px] font-bold text-sky-700">
                       {t("In-app chat")}
                     </span>
                   </div>

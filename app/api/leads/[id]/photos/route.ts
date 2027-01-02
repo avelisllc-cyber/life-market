@@ -67,7 +67,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ id: st
     return NextResponse.json({ error: 'Could not load lead.' }, { status: 500 });
   }
   if (!lead) {
-    console.warn('[leads/photos] lead not found', { leadId, userId });
+    console.warn('[leads/photos] lead not found', { leadId });
     return NextResponse.json({ error: 'Lead not found.' }, { status: 404 });
   }
   if (lead.customer_id !== userId) {

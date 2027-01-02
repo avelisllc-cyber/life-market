@@ -14,7 +14,10 @@ begin
   from public.bookings b
   join public.pros p on p.id::text = b.provider_id::text
   join public.profiles pr on pr.id::text = p.user_id::text and pr.role <> 'admin'
-  join auth.users u on u.id::text = p.user_id::text and lower(u.email) <> 'avelis.llc@gmail.com'
+  join auth.users u on u.id::text = p.user_id::text
+    -- Also skip an address the admin rule still names (before phase_ao).
+    and position('''' || lower(u.email) || '''' in
+      lower(pg_get_functiondef('public.is_life_market_admin()'::regprocedure))) = 0
   where (b.status = 'pending_payment' or b.payment_status = 'pending')
     and b.customer_id is not null and b.customer_id::text <> p.user_id::text
   order by b.created_at desc limit 1;
@@ -23,7 +26,10 @@ begin
   from public.bookings b
   join public.pros p on p.id::text = b.provider_id::text
   join public.profiles pr on pr.id::text = p.user_id::text and pr.role <> 'admin'
-  join auth.users u on u.id::text = p.user_id::text and lower(u.email) <> 'avelis.llc@gmail.com'
+  join auth.users u on u.id::text = p.user_id::text
+    -- Also skip an address the admin rule still names (before phase_ao).
+    and position('''' || lower(u.email) || '''' in
+      lower(pg_get_functiondef('public.is_life_market_admin()'::regprocedure))) = 0
   where b.status <> 'pending_payment' and b.payment_status <> 'pending'
     and b.customer_id is not null and b.customer_id::text <> p.user_id::text
   order by b.created_at desc limit 1;

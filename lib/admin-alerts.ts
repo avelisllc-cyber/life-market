@@ -4,22 +4,44 @@ import { createHash } from 'node:crypto';
 import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendEmail } from '@/lib/email';
-import { ADMIN_ALERT_EMAIL } from '@/lib/supabase/admin-access';
+import { getServiceClient } from '@/lib/supabase/service';
+
+// ADMIN_ALERT_EMAIL, or else every account with the admin role.
+async function alertRecipients(): Promise<string[]> {
+  const configured = process.env.ADMIN_ALERT_EMAIL?.trim();
+  if (configured) return [configured];
+  const service = getServiceClient();
+  if (!service) return [];
+  const { data, error } = await service.from('profiles').select('email').eq('role', 'admin');
+  if (error) console.error('[admin-alert] could not look up the admins:', error.message);
+  return (data ?? []).flatMap((admin) => (admin.email ? [String(admin.email)] : []));
+}
 
 // Emails the admin about money that needs a person. Resend drops a repeat of the
 // very same alert for a day, so webhook retries do not flood the inbox.
 export async function sendAdminAlert(subject: string, lines: string[]): Promise<boolean> {
   const text = lines.join('\n');
   const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
-  const result = await sendEmail({
-    to: ADMIN_ALERT_EMAIL,
-    subject: `[LifeCrew] ${subject}`,
-    text,
-    html: text.replace(/[&<>]/g, (character) => entities[character]).replace(/\n/g, '<br>'),
-    idempotencyKey: `admin-alert-${createHash('sha256').update(`${subject}\n${text}`).digest('hex')}`,
-  });
-  if (!result.ok) console.error('[admin-alert] not sent:', subject, result.error);
-  return result.ok;
+  const recipients = await alertRecipients();
+  if (!recipients.length) {
+    console.error('[admin-alert] not sent, set ADMIN_ALERT_EMAIL:', subject);
+    return false;
+  }
+  let sent = true;
+  for (const to of recipients) {
+    const result = await sendEmail({
+      to,
+      subject: `[LifeCrew] ${subject}`,
+      text,
+      html: text.replace(/[&<>]/g, (character) => entities[character]).replace(/\n/g, '<br>'),
+      idempotencyKey: `admin-alert-${createHash('sha256').update(`${to}\n${subject}\n${text}`).digest('hex')}`,
+    });
+    if (!result.ok) {
+      console.error('[admin-alert] not sent:', subject, result.error);
+      sent = false;
+    }
+  }
+  return sent;
 }
 
 // The customer paid, but the booking was not confirmed. Nothing is refunded

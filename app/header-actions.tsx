@@ -329,7 +329,7 @@ export default function HeaderActions() {
         }`}
       >
         <div className="px-3 pb-2 pt-1 md:hidden">
-          <p className="pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">{t('Language')}</p>
+          <p className="pb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">{t('Language')}</p>
           <LanguageSwitcher />
         </div>
         <div className="my-2 border-t border-slate-100 md:hidden" />
@@ -347,7 +347,7 @@ export default function HeaderActions() {
         <SupabaseAccount menu menuOpen={isMenuOpen} />
         <div className="my-2 border-t border-slate-100" />
         <div role="group" aria-label={t('Explore & Bookings')}>
-          <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <p className="px-3 pb-1 pt-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
             {t('Explore & Bookings')}
           </p>
           <button
@@ -366,7 +366,7 @@ export default function HeaderActions() {
           >
             <span>{t('My Bookings')}</span>
             {activeCount > 0 && (
-              <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] text-white">
+              <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 py-0.5 text-[11px] text-white">
                 {activeCount}
               </span>
             )}
@@ -389,14 +389,14 @@ export default function HeaderActions() {
             className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-emerald-800"
           >
             <span>{t('Saved Pros')}</span>
-            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-rose-100 px-1.5 py-0.5 text-[11px] font-bold text-rose-700">
               {savedPros.length}
             </span>
           </button>
         </div>
         <div className="my-2 border-t border-slate-100" />
         <div role="group" aria-label={t('Workspaces')}>
-          <p className="px-3 pb-1 pt-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <p className="px-3 pb-1 pt-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
             {t('Workspaces')}
           </p>
           {MENU_ACTIONS.map((item) => (

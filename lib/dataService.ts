@@ -403,14 +403,6 @@ async function loadAuthenticatedBookings(
     }
     proBookings = ((data ?? []) as unknown as BookingRecord[])
       .map((row) => forPro(row, context.userId));
-    if (typeof console !== "undefined") {
-      console.debug("[load-auth-bookings]", {
-        userId: context.userId,
-        proIds,
-        customerBookingCount: customerBookings.length,
-        proBookingCount: proBookings.length,
-      });
-    }
   }
 
   const rowsById = new Map<string, BookingRecord>();
@@ -478,7 +470,7 @@ const hasUuidId = (booking: { id?: string | null }): boolean =>
           if (phase.error) {
             // Concise error log only for failed sign calls.
             if (typeof console !== 'undefined') {
-              console.warn('[proof] sign failed', booking.code, phase.kind, phase.error);
+              console.warn('[proof] sign failed', phase.kind, phase.error);
             }
             proofErrors.push(`${booking.code}:${phase.kind}: ${phase.error}`);
           }
@@ -569,14 +561,6 @@ export async function uploadBookingProof(
     await supabase.storage.from(PROOF_BUCKET).remove([storedKey]);
     return { ok: false, error: insertError.message };
   }
-  if (typeof console !== 'undefined') {
-    console.debug('[proof] upload', {
-      requestedKey: objectKey,
-      storedKey,
-      insertedPath: storedKey,
-      willSign: normalizeStoragePath(storedKey),
-    });
-  }
   return { ok: true, storagePath: storedKey };
 }
 
@@ -615,7 +599,7 @@ export async function loadBookingProofRows(bookingId: string): Promise<StoredPro
     .order('uploaded_at', { ascending: false });
   if (error) {
     if (typeof console !== 'undefined') {
-      console.warn('[proof] load booking_proofs failed', bookingId, error.message);
+      console.warn('[proof] load booking_proofs failed', error.message);
     }
     return [];
   }
@@ -734,7 +718,7 @@ export async function loadBookingProofUrls(
       if (error || !data?.signedUrl) {
         const message = `${row.kind} (${row.id}): ${error?.message ?? 'no signed url'} path=${path}`;
         errors.push(message);
-        if (typeof console !== 'undefined') console.warn('[proof] sign failed', message);
+        if (typeof console !== 'undefined') console.warn('[proof] sign failed', row.kind, error?.message ?? 'no signed url');
         return;
       }
       const photo: ProofPhoto = {
@@ -1200,7 +1184,6 @@ export function subscribeToBookingMessages(
       log("close", reason, {
         hasSession: Boolean(data.session),
         hasUser: Boolean(user),
-        userId: user?.id,
         authState: user ? "signed-in" : "signed-out",
       });
     });

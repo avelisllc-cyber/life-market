@@ -162,7 +162,7 @@ export default function DiscoveryForm({
         </label>
         <label className="block text-sm font-semibold text-slate-800">
           {copy.zipLabel}
-          <input value={zip} onChange={(e) => setZip(e.target.value)} inputMode="numeric" maxLength={5} placeholder="90012" className={inputClass} required />
+          <input value={zip} onChange={(e) => setZip(e.target.value)} inputMode="numeric" maxLength={5} placeholder="90012" className={`${inputClass} max-sm:text-base`} required />
         </label>
         <label className="block text-sm font-semibold text-slate-800">
           {copy.sqFtLabel}

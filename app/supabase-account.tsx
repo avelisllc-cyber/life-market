@@ -482,7 +482,7 @@ export default function SupabaseAccount({
           )}
           {session && (
             <span
-              className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
                 isLive
                   ? 'bg-emerald-100 text-emerald-800'
                   : 'bg-slate-200 text-slate-600'
@@ -720,7 +720,7 @@ export default function SupabaseAccount({
               </form>
               )}
 
-              <div className="my-4 flex items-center gap-3 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+              <div className="my-4 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                 <span className="h-px flex-1 bg-slate-200" />
                 or
                 <span className="h-px flex-1 bg-slate-200" />
@@ -807,7 +807,7 @@ export default function SupabaseAccount({
                       maxLength={5}
                       value={defaultZip}
                       onChange={(event) => setDefaultZip(event.target.value.replace(/\D/g, '').slice(0, 5))}
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 max-sm:text-base"
                       placeholder="90012"
                     />
                   </label>
@@ -848,7 +848,7 @@ export default function SupabaseAccount({
                     </p>
                   </div>
                   {proAccount && (
-                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-800">
+                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800">
                       {proAccount.status === 'approved'
                         ? 'Verified'
                         : proAccount.status === 'rejected'
@@ -908,7 +908,7 @@ export default function SupabaseAccount({
                         required
                         value={serviceZipCodes}
                         onChange={(event) => setServiceZipCodes(event.target.value)}
-                        className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                        className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 max-sm:text-base"
                         placeholder="90012, 90001"
                       />
                     </label>
@@ -959,7 +959,7 @@ export default function SupabaseAccount({
   if (compact) {
     return (
       <span
-        className={`rounded-full border px-2.5 py-1 text-[10px] font-semibold sm:text-xs ${
+        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold sm:text-xs ${
           isLive
             ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
             : 'border-amber-200 bg-amber-50 text-amber-700'
@@ -975,7 +975,7 @@ export default function SupabaseAccount({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-bold text-slate-900">{t("Data Connection")}</h3>
         <span
-          className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+          className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
             isLive
               ? 'bg-emerald-50 text-emerald-700'
               : 'bg-slate-100 text-slate-600'

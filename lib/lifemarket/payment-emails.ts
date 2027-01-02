@@ -120,7 +120,7 @@ export async function sendPaymentConfirmationEmails(
       if (userId && service.auth?.admin?.getUserById) {
         const { data: authData, error: authError } = await service.auth.admin.getUserById(userId);
         if (authError) {
-          console.error('[payment-emails] Auth user lookup failed:', userId, authError);
+          console.error('[payment-emails] Auth user lookup failed:', bookingId, authError);
         }
         const email = authData?.user?.email;
         proEmail = typeof email === 'string' && email.trim() ? email.trim() : null;

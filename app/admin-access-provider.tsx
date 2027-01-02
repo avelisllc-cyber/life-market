@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { getSupabaseClient } from '@/lib/supabase/client';
-import { hasAdminAccess, isAdminEmail } from '@/lib/supabase/admin-access';
+import { checkIsAdmin } from '@/lib/supabase/admin-access';
 
 const AdminAccessContext = createContext(false);
 
@@ -36,7 +36,6 @@ export default function AdminAccessProvider({
     let refreshTimer: number | undefined;
     let currentUserId: string | null | undefined;
     let lastProfileKey = '';
-    let verifiedProfileKey = '';
 
     async function refreshAdminAccess() {
       const currentRequestId = ++requestId;
@@ -64,26 +63,12 @@ export default function AdminAccessProvider({
           return;
         }
 
-        if (isAdminEmail(authData.user.email)) {
-          verifiedProfileKey = `${authData.user.id}:admin-email`;
-          setCanAccessAdmin(true);
-          return;
-        }
-
-        const { data: profile, error: profileError } = await client
-          .from('profiles')
-          .select('role')
-          .eq('id', authData.user.id)
-          .maybeSingle();
+        const { isAdmin, error: roleError } = await checkIsAdmin(client);
         if (!active || currentRequestId !== requestId) return;
-        if (profileError) {
-          console.error('Could not verify the current user role for admin access.', profileError);
-          setCanAccessAdmin(false);
-          return;
+        if (roleError) {
+          console.error('Could not verify the current user role for admin access.', roleError);
         }
-
-        verifiedProfileKey = `${authData.user.id}:${profile?.role ?? ''}`;
-        setCanAccessAdmin(hasAdminAccess(authData.user.email, profile?.role));
+        setCanAccessAdmin(isAdmin);
       } catch (error) {
         if (!active || currentRequestId !== requestId) return;
         if (!isAuthSessionMissingError(error)) {
@@ -106,8 +91,7 @@ export default function AdminAccessProvider({
         : undefined;
       if (!detail?.userId || detail.userId !== currentUserId) return;
       const key = `${detail.userId}:${detail.profile?.role ?? ''}`;
-      if (key === lastProfileKey || key === verifiedProfileKey ||
-          verifiedProfileKey === `${detail.userId}:admin-email`) return;
+      if (key === lastProfileKey) return;
       lastProfileKey = key;
       scheduleAdminAccessRefresh();
     }
@@ -118,7 +102,6 @@ export default function AdminAccessProvider({
       const changed = currentUserId !== undefined && currentUserId !== userId;
       currentUserId = userId;
       lastProfileKey = '';
-      verifiedProfileKey = '';
       scheduleAdminAccessRefresh(changed);
     });
     window.addEventListener('life-market:profile-change', handleProfileChange);

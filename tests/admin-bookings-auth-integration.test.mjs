@@ -47,7 +47,7 @@ test('real Supabase clients keep bearer session and service credentials separate
     if (url.pathname === '/auth/v1/user') {
       return Response.json({ id: 'admin-1', email: 'admin@example.test', aud: 'authenticated' });
     }
-    if (url.pathname === '/rest/v1/profiles') return Response.json({ role: 'admin' });
+    if (url.pathname === '/rest/v1/rpc/is_life_market_admin') return Response.json(true);
     if (url.pathname === '/rest/v1/bookings') {
       if (url.searchParams.has('id')) return Response.json([]);
       return Response.json([{ id: 'booking-1', code: 'LM-1', customer_id: null, customer_name: null, customer_email: null, payment_status: 'paid', total_amount: 100, refunded_amount: 0, commission_amount: 18, platform_fee: 9 }]);

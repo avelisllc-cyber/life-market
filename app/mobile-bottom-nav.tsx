@@ -269,7 +269,7 @@ export default function MobileBottomNav() {
                   <span className="relative h-7 w-7">
                     {isActive ? <ActiveIcon tab={tab} reducedMotion={reducedMotion} /> : <OutlineIcon tab={tab} />}
                     {tab === 'bookings' && activeCount > 0 && (
-                      <span className="absolute -right-2 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-emerald-600 px-1 text-[9px] font-bold text-white">
+                      <span className="absolute -right-2 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-emerald-600 px-1 text-[11px] font-bold text-white">
                         {activeCount}
                       </span>
                     )}

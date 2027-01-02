@@ -97,7 +97,7 @@ export default function PlatformControls({ section }: { section: 'overview' | 's
         <fieldset><legend className="text-sm font-bold">Enabled service categories</legend><div className="mt-2 flex flex-wrap gap-4">
           {Object.entries(SERVICE_CATEGORIES).map(([id, label]) => <label key={id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!settings.disabled_categories.includes(id)} onChange={(e) => setSettings({ ...settings, disabled_categories: e.target.checked ? settings.disabled_categories.filter((item) => item !== id) : [...settings.disabled_categories, id] })} />{label}</label>)}
         </div></fieldset>
-        <label className="block text-sm font-semibold">Active Los Angeles ZIP codes<input className="mt-1 w-full rounded-xl border px-3 py-2" value={zips} onChange={(e) => setZips(e.target.value)} placeholder="90012, 90028" /></label>
+        <label className="block text-sm font-semibold">Active Los Angeles ZIP codes<input className="mt-1 w-full rounded-xl border px-3 py-2 max-sm:text-base" value={zips} onChange={(e) => setZips(e.target.value)} placeholder="90012, 90028" /></label>
         <p className="text-xs text-slate-500">Leave blank to allow all supported Los Angeles ZIP codes. Separate ZIP codes with commas.</p>
       </>}
       <button type="button" disabled={saving} onClick={() => void save()} className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>

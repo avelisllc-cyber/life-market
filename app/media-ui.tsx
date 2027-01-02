@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type SyntheticEvent } from 'react';
+import { useEffect, useState } from 'react';
 import Image from 'next/image';
 import type {
   ChatMessage,
@@ -218,10 +218,10 @@ export function MessageBubbles({
         const showGuardNotice = Boolean(message.hasMaskedContact || safeText.wasFiltered);
         return (
           <div key={`${message.id || 'message'}-${index}`} className={`rounded-xl p-2.5 ${message.sender === currentSender ? 'ml-4 bg-white' : 'mr-4 bg-sky-100'}`}>
-            <p className="text-[10px] font-bold text-slate-500">{t(message.sender === 'pro' ? 'Pro' : 'Customer')}</p>
+            <p className="text-[11px] font-bold text-slate-500">{t(message.sender === 'pro' ? 'Pro' : 'Customer')}</p>
             {safeText.value && <p className="mt-0.5 whitespace-pre-wrap text-xs text-slate-800"><BrandText text={safeText.value} /></p>}
             {showGuardNotice && (
-              <p className="mt-1 text-[10px] leading-relaxed text-amber-800">
+              <p className="mt-1 text-[11px] leading-relaxed text-amber-800">
                 <BrandText text={t('For your payment protection and Los Angeles service coverage, keep all communication and payments inside LifeCrew.')} />
               </p>
             )}
@@ -310,14 +310,11 @@ export function BeforeAfterProofGallery({
     if (photo) onChange({ ...proof, [phase]: { ...photo, caption } });
   }
 
-  function markImageError(
-    phase: 'before' | 'after',
-    event?: SyntheticEvent<HTMLImageElement>,
-  ) {
-    const currentSrc = event?.currentTarget?.src ?? '(unknown)';
+  function markImageError(phase: 'before' | 'after') {
     setImageErrors((current) => ({ ...current, [phase]: true }));
+    // The image address is a signed URL that grants access, so it is not logged.
     if (typeof console !== 'undefined') {
-      console.warn(`[proof] image failed to load for ${phase}; currentSrc=${currentSrc}. Check the signed URL / storage object.`, { currentSrc });
+      console.warn(`[proof] image failed to load for ${phase}. Check the storage object.`);
     }
   }
 
@@ -347,14 +344,14 @@ export function BeforeAfterProofGallery({
                         src={resolvedSrc[phase]}
                         alt="Before service proof"
                         className="h-full w-full object-cover rounded-lg"
-                        onError={(event) => markImageError(phase, event)}
+                        onError={() => markImageError(phase)}
                       />
                     ) : isProofPhoto(photo.dataUrl) || isProofPhoto(photo.url) ? (
                       <img
                         src={photo.dataUrl || photo.url}
                         alt="Before service proof"
                         className="h-full w-full object-cover rounded-lg"
-                        onError={(event) => markImageError(phase, event)}
+                        onError={() => markImageError(phase)}
                       />
                     ) : isProofPhoto(photo.path) ? (
                       <span className="flex h-24 w-full items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white text-[11px] text-slate-500">
@@ -377,7 +374,7 @@ export function BeforeAfterProofGallery({
                     </>
                   )}
                   {locked && (
-                    <p className="mt-1 text-[10px] font-semibold text-slate-500">
+                    <p className="mt-1 text-[11px] font-semibold text-slate-500">
                       {known('Proof locked after completion.')}
                     </p>
                   )}
@@ -391,7 +388,7 @@ export function BeforeAfterProofGallery({
                 )
               )}
               {saveErrors[phase] && (
-                <p role="alert" className="mt-1 text-[10px] font-semibold text-red-700">
+                <p role="alert" className="mt-1 text-[11px] font-semibold text-red-700">
                   {known(saveErrors[phase])}
                 </p>
               )}

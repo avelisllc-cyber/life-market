@@ -550,9 +550,9 @@ function FoundingProTab() {
                           <img src={p.url} alt={p.label} className="h-32 w-32 rounded-xl border object-cover" loading="lazy" />
                         </button>
                       ) : (
-                        <div className="flex h-32 w-32 items-center justify-center rounded-xl border border-dashed bg-slate-50 text-[10px] text-slate-400">No photo</div>
+                        <div className="flex h-32 w-32 items-center justify-center rounded-xl border border-dashed bg-slate-50 text-[11px] text-slate-400">No photo</div>
                       )}
-                      <p className="mt-1 max-w-32 text-[10px] font-semibold text-slate-500">{p.label}</p>
+                      <p className="mt-1 max-w-32 text-[11px] font-semibold text-slate-500">{p.label}</p>
                     </div>
                   ))}
                 </div>

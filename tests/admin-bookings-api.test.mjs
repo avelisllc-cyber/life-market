@@ -30,16 +30,14 @@ const { GET } = await import('../app/api/admin/bookings/route.ts');
 const { POST } = await import('../app/api/admin/bookings/action/route.ts');
 const bookingId = '12345678-1234-1234-1234-123456789abc';
 
-function setup({ role = 'admin', user = { id: 'admin-1', email: 'admin@example.test' }, authError = null, profileError = null, bookingError = null, rpcError = null, paymentIntent = 'pi_test', paymentStatus = 'paid', totalAmount = 100, refundedAmount = 0 } = {}) {
+function setup({ role = 'admin', user = { id: 'admin-1', email: 'admin@example.test' }, authError = null, adminError = null, bookingError = null, rpcError = null, paymentIntent = 'pi_test', paymentStatus = 'paid', totalAmount = 100, refundedAmount = 0 } = {}) {
   const calls = [];
   globalThis.adminApiEnvironment = { url: 'https://test.invalid', anonKey: 'anon-key' };
   const sessionClient = {
     auth: { async getUser(token) { calls.push({ token, client: 'session' }); return { data: { user }, error: authError }; } },
-    from(table) {
-      calls.push({ table, client: 'session' });
-      return { select() { return this; }, eq() { return this; }, async maybeSingle() {
-        return { data: role ? { role } : null, error: profileError };
-      } };
+    async rpc(name) {
+      calls.push({ rpc: name, client: 'session' });
+      return { data: adminError ? null : role === 'admin', error: adminError };
     },
   };
   globalThis.adminApiCookieClient = sessionClient;
@@ -64,7 +62,6 @@ function setup({ role = 'admin', user = { id: 'admin-1', email: 'admin@example.t
         order() { return this; },
         limit() { return this; },
         async maybeSingle() {
-          if (table === 'profiles') return { data: role ? { role } : null, error: profileError };
           return { data: { id: bookingId, stripe_payment_intent_id: paymentIntent, payment_status: paymentStatus, total_amount: totalAmount, refunded_amount: refundedAmount }, error: bookingError };
         },
         then(resolve, reject) {
@@ -104,7 +101,7 @@ test('booking views reject missing, invalid and non-admin sessions before readin
   calls = setup({ role: 'customer' });
   assert.equal((await GET(request())).status, 403);
   assert.ok(!calls.some((call) => call.table === 'bookings'));
-  calls = setup({ profileError: { message: 'denied' } });
+  calls = setup({ adminError: { message: 'denied' } });
   let response = await GET(request());
   assert.equal(response.status, 503);
   assert.equal((await response.json()).code, 'ADMIN_PROFILE_CHECK_FAILED');
@@ -132,7 +129,7 @@ test('admin list and overview use service data and return no-store responses', a
     ],
   });
   assert.ok(calls.some((call) => call.table === 'bookings'));
-  assert.ok(calls.some((call) => call.table === 'profiles' && call.client === 'session'));
+  assert.ok(calls.some((call) => call.rpc === 'is_life_market_admin' && call.client === 'session'));
   assert.ok(calls.some((call) => call.options?.global.headers.Authorization === 'Bearer token'));
   assert.equal((await GET(request('unexpected'))).status, 400);
 });
@@ -148,15 +145,12 @@ test('list can inspect a specific booking outside the recent list and rejects in
   assert.equal((await invalid.json()).code, 'INVALID_BOOKING_ID');
 });
 
-test('cookie sessions and verified admin email work without a service-role profile query', async () => {
-  let calls = setup({ user: { id: 'admin-1', email: 'avelis.llc@gmail.com' }, profileError: { message: 'denied' } });
+test('cookie sessions work, and the database is asked with the user session who is an admin', async () => {
+  let calls = setup();
   const response = await GET(request('overview', null));
   assert.equal(response.status, 200);
   assert.ok(calls.some((call) => call.client === 'session' && 'token' in call && call.token === undefined));
-  assert.ok(!calls.some((call) => call.table === 'profiles'));
-  calls = setup();
-  assert.equal((await GET(request('list', null))).status, 200);
-  assert.ok(calls.some((call) => call.table === 'profiles' && call.client === 'session'));
+  assert.ok(calls.some((call) => call.rpc === 'is_life_market_admin' && call.client === 'session'));
   calls = setup({ role: 'customer' });
   assert.equal((await GET(request('list', null))).status, 403);
   assert.ok(!calls.some((call) => call.table === 'bookings'));
@@ -271,7 +265,7 @@ test('payout actions reject fully refunded bookings and transaction-time refund 
       const body = await response.json();
       assert.equal(body.code, 'PAYOUT_FULLY_REFUNDED');
       assert.match(body.message, /locked.*fully refunded/i);
-      assert.ok(!calls.some((call) => call.rpc));
+      assert.ok(!calls.some((call) => call.rpc && call.client !== 'session'));
     }
     setup({ rpcError: { code: 'P4091', message: 'Refunded during action.' } });
     const response = await POST(actionRequest(action));
@@ -294,7 +288,7 @@ test('partial refunds validate cents before database actions and forward amount 
     const response = await POST(makeRequest({ amountCents }));
     assert.equal(response.status, 400);
   }
-  assert.ok(!calls.some((call) => call.table === 'bookings' || call.rpc));
+  assert.ok(!calls.some((call) => call.table === 'bookings' || (call.rpc && call.client !== 'session')));
   assert.equal((await POST(makeRequest({ amountCents: 100 }))).status, 409);
   calls = setup();
   assert.equal((await POST(makeRequest({ amountCents: 100, reason: 'x'.repeat(501) }))).status, 400);

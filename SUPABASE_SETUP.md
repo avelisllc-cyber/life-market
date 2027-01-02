@@ -1,23 +1,77 @@
 # Supabase Setup
 
-1. In Supabase, open **SQL Editor** and run `supabase/migrations/phase_e_schema_rls.sql`.
-   The migration creates the Phase E tables and replaces the prototype's public
-   booking/message policies with participant-based RLS. It also creates the
-   private `life-market-pro-verification` Storage bucket with owner/admin-only
-   access policies for live Pro verification photos, plus the public
-   `life-market-pro-avatars` bucket used after an admin approves a Pro.
-   For a new environment, then apply these migrations in order:
-   `phase_f_admin_email_access.sql`, `phase_g_commission_settings.sql`,
-   `phase_h_commission_public_read.sql`, `admin_console_enhancement.sql`,
-   `phase_i_identity_verification.sql`, `phase_j_pro_availability.sql`,
-   `phase_k_legal_consent.sql`, `phase_l_checkout_commission.sql`, and
-   `phase_m_admin_controls.sql`, `phase_n_admin_booking_actions.sql`, and
-   `phase_o_founding_pro_promotion.sql`, and
-   `phase_p_commission_service_read.sql`, `phase_q_pending_payment.sql`,
-   `phase_r_booking_holds.sql`, `phase_s_paid_booking_holds.sql`, and
-   `phase_t_admin_booking_service_read.sql`, `phase_u_partial_refund_reason.sql`,
-   `phase_v_refunded_payout_lock.sql`, `phase_w_dispute_center.sql`, and
-   `phase_x_background_check_verification.sql`.
+1. In Supabase, open **SQL Editor** and run the files from `supabase/migrations/`
+   one at a time, **in the order below**. Do not go by file name, and do not use
+   `supabase db push`: most files have no timestamp, so neither gives this order.
+
+   1. `phase_e_schema_rls.sql`
+   2. `phase_f_admin_email_access.sql`
+   3. `phase_g_commission_settings.sql`
+   4. `phase_h_commission_public_read.sql`
+   5. `admin_console_enhancement.sql`
+   6. `phase_i_identity_verification.sql`
+   7. `phase_j_pro_availability.sql`
+   8. `phase_k_legal_consent.sql`
+   9. `phase_l_checkout_commission.sql`
+   10. `phase_m_admin_controls.sql`
+   11. `phase_n_admin_booking_actions.sql`
+   12. `phase_o_founding_pro_promotion.sql`
+   13. `phase_p_commission_service_read.sql`
+   14. `phase_q_pending_payment.sql`
+   15. `phase_r_booking_holds.sql`
+   16. `phase_s_paid_booking_holds.sql`
+   17. `phase_t_admin_booking_service_read.sql`
+   18. `phase_u_partial_refund_reason.sql`
+   19. `phase_v_refunded_payout_lock.sql`
+   20. `phase_w_dispute_center.sql`
+   21. `phase_x_background_check_verification.sql`
+   22. `phase_y_completion_receipt.sql`
+   23. `phase_z_provider_payouts.sql`
+   24. `phase_aa_no_proof_notifications.sql`
+   25. `phase_ab_proof_storage.sql`
+   26. `phase_ac_completion_atomic.sql`
+   27. `phase_ad_completion_backfill.sql`
+   28. `phase_ae_lead_photos_storage.sql` (see "Missing from this repository")
+   29. `phase_af_stripe_connect_payouts.sql`
+   30. `phase_ag_completion_payouts.sql`
+   31. `20261223000000_sync_auto_complete_pending_confirmations.sql`
+   32. `20261223000100_align_auto_complete_pending_confirmations.sql`
+   33. `20261231000000_add_customer_platform_fee.sql` (must come before `phase_an`)
+   34. `phase_ah_public_pros_view.sql`
+
+   **Now deploy or restart the app**, then continue:
+
+   35. `phase_ai_lock_permissions.sql`
+   36. `phase_aj_server_grants_lock_providers.sql`
+   37. `phase_ak_booking_proof_access.sql`
+   38. `phase_al_lock_booking_dates.sql`
+   39. `phase_am_server_only_reviews.sql`
+   40. `phase_an_private_booking_columns.sql`
+   41. `phase_ao_admin_role_only.sql` (first type your email into it; sign in to
+       the app once before running it, see step 5)
+
+   On an existing project, run only the files you have not run yet, in this
+   order. Never re-run an earlier file after `phase_ai`: it would restore the
+   old, looser policies and grants.
+
+   **Missing from this repository:** the `leads`, `leads_public`,
+   `provider_wallets` and `service_categories` tables and the `unlock_lead`
+   function are not created by any file here. On a new project `phase_ae` stops
+   with an error until `public.leads` exists. Copy those definitions from the
+   existing project before you rely on the lead features.
+
+   **Checks (read only).** After `phase_ai` or later,
+   `checks/verify_permissions.sql` should report no `FAIL`. After `phase_an`,
+   `checks/verify_private_bookings.sql` should report `PASS` or `SKIP`.
+
+   **Undo** with the files in `supabase/rollback/`, newest first: `ao`, `an`,
+   `am`, `al`, `ak`, `aj`, `ai`, then revert the code, then `ah`.
+
+   Notes on single phases:
+   Phase E creates the base tables with participant-based RLS, the private
+   `life-market-pro-verification` Storage bucket (owner and admin access only,
+   for live Pro verification photos) and the public `life-market-pro-avatars`
+   bucket used after an admin approves a Pro.
    Phase Q is required before accepting Stripe checkouts: it reserves unpaid
    bookings as `pending_payment` and includes them in race-safe slot protection.
    Phase R adds 15-minute holds and the persisted Stripe creation parameters
@@ -63,16 +117,6 @@
    the server uses its service-role key when configured, otherwise the anonymous
    read policy from Phase H. A configured database error is reported rather than
    silently substituting rates during checkout.
-   **Permission lockdown (run last, in this order).** On an existing project:
-   1. `migrations/phase_ah_public_pros_view.sql` adds `pros_public`.
-   2. Deploy or restart the app with the code that reads `pros_public`.
-   3. `migrations/phase_ai_lock_permissions.sql` locks down Pros, bookings,
-      payouts, owner-rights functions and leads.
-   4. `checks/verify_permissions.sql` (read-only) should report no `FAIL`.
-
-   To undo, run `rollback/phase_ai_rollback.sql`, then revert the code, then
-   run `rollback/phase_ah_rollback.sql`. Do not re-run earlier migrations after
-   `phase_ai`: they would restore the old, looser policies and grants.
    Admins set **Insurance verified** per Pro in the admin console; the Pro's own
    claim is ignored by the database.
 2. Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` and
@@ -99,13 +143,25 @@
    Existing aggregate booking and review metrics are retained as badge baselines,
    so recalculation does not discard legacy counts or double-count existing reviews.
 5. To grant platform-admin access, first sign in once, then run this in the SQL
-   Editor with the account's email:
+   Editor with the account's email (twice: in the update and in the last line).
+   A plain `update` is refused, because only an admin may change roles and the
+   SQL Editor is not signed in as one:
 
    ```sql
-   update public.profiles
-   set role = 'admin'
-   where email = 'admin@example.com';
+   begin;
+   alter table public.profiles disable trigger prevent_self_role_escalation;
+   update public.profiles set role = 'admin'
+   where id::text in (select id::text from auth.users where lower(email) = lower('admin@example.com'));
+   alter table public.profiles enable trigger prevent_self_role_escalation;
+   commit;
+   select email, role from public.profiles where lower(email) = lower('admin@example.com');
    ```
+
+   The result must show the account with role `admin`. No row means the email
+   was not found. This is also the way back in if no admin can sign in.
+   The database rule `is_life_market_admin()` alone decides who is an admin; the
+   app asks it. Money alerts go to `ADMIN_ALERT_EMAIL` (server environment), or
+   to every admin account when that is empty.
 
 6. Confirm that anonymous users can read approved Pros through `pros_public`
    only, and cannot read or write

@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { getSupabaseServerClient } from './server';
-import { hasAdminAccess, isAdminEmail } from './admin-access';
+import { checkIsAdmin } from './admin-access';
 
 export async function isAdminRequest(): Promise<boolean> {
   try {
@@ -10,20 +10,14 @@ export async function isAdminRequest(): Promise<boolean> {
 
     const { data: authData, error: authError } = await supabase.auth.getUser();
     if (authError || !authData?.user) return false;
-    if (isAdminEmail(authData.user.email)) return true;
-
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', authData.user.id)
-      .maybeSingle();
-    if (profileError) {
+    const { isAdmin, error } = await checkIsAdmin(supabase);
+    if (error) {
       throw new Error('Could not verify the current user role for admin access.', {
-        cause: profileError,
+        cause: error,
       });
     }
 
-    return hasAdminAccess(authData.user.email, profile?.role);
+    return isAdmin;
   } catch (error) {
     console.error('Unexpected error while checking admin access.', error);
     return false;

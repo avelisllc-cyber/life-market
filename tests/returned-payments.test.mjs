@@ -4,6 +4,7 @@ import test from 'node:test';
 import { bookingWorld, ID } from './helpers/booking-fakes.mjs';
 
 // No real Stripe, Supabase or email is used anywhere in this file.
+process.env.ADMIN_ALERT_EMAIL = 'alerts@example.test';
 const mocks = {
   'next/server': 'export class NextRequest {} export const NextResponse = { json: (body, init) => Response.json(body, init) };',
   'stripe': 'export default class Stripe { constructor() { return globalThis.moneyStripe; } }',
@@ -16,7 +17,7 @@ const mocks = {
 const sources = [
   'admin-alerts', 'booking-holds', 'cancellation-refunds', 'checkout-reconciliation', 'payout-release',
   'returned-payments', 'lifemarket/admin-refunds', 'lifemarket/availability', 'lifemarket/cancellation',
-  'lifemarket/disputes', 'supabase/admin-access',
+  'lifemarket/disputes',
 ];
 registerHooks({
   resolve(specifier, context, nextResolve) {

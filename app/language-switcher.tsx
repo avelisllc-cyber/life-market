@@ -15,7 +15,7 @@ export default function LanguageSwitcher() {
           aria-label={option === 'en' ? 'English' : option === 'es' ? 'Español' : '简体中文'}
           aria-pressed={language === option}
           onClick={() => setLanguage(option)}
-          className={`rounded-full px-1.5 py-1.5 text-[10px] font-bold sm:px-2 ${language === option ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+          className={`rounded-full px-1.5 py-1.5 text-[11px] font-bold sm:px-2 ${language === option ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
         >
           {option.toUpperCase()}
         </button>

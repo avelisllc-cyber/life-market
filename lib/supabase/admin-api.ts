@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { getServiceClient } from './service';
 import { getSupabaseEnvironment } from './env';
 import { getSupabaseServerClient } from './server';
-import { hasAdminAccess, isAdminEmail } from './admin-access';
+import { checkIsAdmin } from './admin-access';
 
 export async function authorizeAdminApi(request: Request) {
   try {
@@ -42,15 +42,13 @@ async function checkAdminApiAccess(request: Request) {
   if (authError || !auth.user) {
     return { response: NextResponse.json({ code: 'ADMIN_SESSION_REQUIRED', error: 'Your session has expired. Sign in again.' }, { status: 401 }) };
   }
-  if (!isAdminEmail(auth.user.email)) {
-    const { data: profile, error: profileError } = await sessionClient.from('profiles').select('role').eq('id', auth.user.id).maybeSingle();
-    if (profileError) {
-      console.error('Could not verify admin role:', profileError);
-      return { response: NextResponse.json({ code: 'ADMIN_PROFILE_CHECK_FAILED', error: 'Could not verify admin access.' }, { status: 503 }) };
-    }
-    if (!hasAdminAccess(auth.user.email, profile?.role)) {
-      return { response: NextResponse.json({ code: 'ADMIN_ACCESS_REQUIRED', error: 'Admin access required.' }, { status: 403 }) };
-    }
+  const { isAdmin, error: roleError } = await checkIsAdmin(sessionClient);
+  if (roleError) {
+    console.error('Could not verify admin role:', roleError);
+    return { response: NextResponse.json({ code: 'ADMIN_PROFILE_CHECK_FAILED', error: 'Could not verify admin access.' }, { status: 503 }) };
+  }
+  if (!isAdmin) {
+    return { response: NextResponse.json({ code: 'ADMIN_ACCESS_REQUIRED', error: 'Admin access required.' }, { status: 403 }) };
   }
   const service = getServiceClient();
   if (!service) return { response: NextResponse.json({ code: 'SUPABASE_SERVICE_CONFIG_MISSING', error: 'Supabase service access is not configured.' }, { status: 503 }) };

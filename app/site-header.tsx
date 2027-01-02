@@ -27,12 +27,12 @@ export default function SiteHeader() {
               <span className="font-heading block whitespace-nowrap text-xs font-bold tracking-[-0.045em] text-slate-900 sm:text-base md:text-[21px] md:font-extrabold">
                 <BrandWordmark />
               </span>
-              <span className="inline-flex shrink-0 whitespace-nowrap rounded-full border border-emerald-100 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-emerald-800 sm:text-[11px] md:text-[9px] md:px-2">
+              <span className="inline-flex shrink-0 whitespace-nowrap rounded-full border border-emerald-100 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.12em] text-emerald-800 md:px-2">
                 <span className="sm:hidden">LA</span>
                 <span className="hidden sm:inline">Los Angeles</span>
               </span>
             </span>
-            <span className="block min-w-0 max-w-full truncate text-[10px] font-medium tracking-[0.055em] text-slate-500 sm:text-xs md:text-[10px]">
+            <span className="block min-w-0 max-w-full truncate text-[11px] font-medium tracking-[0.055em] text-slate-500 sm:text-xs md:text-[11px]">
               Local Home Services
             </span>
           </span>

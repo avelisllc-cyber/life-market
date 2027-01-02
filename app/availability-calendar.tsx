@@ -98,7 +98,7 @@ export default function AvailabilityCalendar({
       </div>
       <div role="grid" aria-label={label} className="mt-2 grid grid-cols-7 gap-1 text-center">
         {weekdays.map((header, index) => (
-          <span key={index} className="py-1 text-[10px] font-bold uppercase text-slate-400">{header}</span>
+          <span key={index} className="py-1 text-[11px] font-bold uppercase text-slate-400">{header}</span>
         ))}
         {cells.map((day, index) => {
           if (day === null) return <span key={`pad-${index}`} />;
@@ -126,13 +126,13 @@ export default function AvailabilityCalendar({
               }`}
             >
               <span className="block font-bold">{day}</span>
-              {inWindow && state === 'full' && <span className="block text-[9px] font-semibold">{t('Full')}</span>}
-              {inWindow && state === 'closed' && <span className="block text-[9px]">{t('Off')}</span>}
+              {inWindow && state === 'full' && <span className="block text-[11px] font-semibold">{t('Full')}</span>}
+              {inWindow && state === 'closed' && <span className="block text-[11px]">{t('Off')}</span>}
             </button>
           );
         })}
       </div>
-      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-500">
+      <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
         <span>{t('White: open')}</span>
         <span className="text-rose-500">{t('Red: fully booked')}</span>
         <span>{t('Gray: unavailable / outside window')}</span>
