@@ -30,8 +30,6 @@ function holdExpiredReleasable(
     customer_city: string | null;
     customer_zip: string | null;
     saved_address_id: string | null;
-    selected_package: unknown;
-    add_ons: unknown;
     total_amount: number;
     applied_commission_rate: number;
   },
@@ -43,7 +41,7 @@ function holdExpiredReleasable(
   // Only the customer's own abandoned pending_payment hold on this exact
   // Pro/date/slot/address/price is safe to extend/reuse; any other mismatch
   // (wrong provider, different slot, different customer data, changed price)
-  // must still 409.
+  // must still 409. Hours and add-ons are checked for every reused booking below.
   if (booking.provider_id !== providerId) return false;
   if (booking.status !== 'pending_payment' || booking.payment_status !== 'pending' || booking.payment_mode !== 'stripe') return false;
   if (booking.preferred_date !== date || booking.preferred_time_slot !== slot) return false;
@@ -61,12 +59,6 @@ function holdExpiredReleasable(
   if ((booking.customer_city ?? '') !== customerCity) return false;
   if ((booking.customer_zip ?? '') !== customerZip) return false;
   if ((booking.saved_address_id ?? '') !== savedAddressId) return false;
-  const addOns = input.addOns;
-  const bookingAddOns = Array.isArray(booking.add_ons) ? booking.add_ons as unknown[] : null;
-  if (!Array.isArray(addOns) || addOns.length !== bookingAddOns?.length) return false;
-  if (!bookingAddOns || addOns.some((item) => !bookingAddOns.includes((item as { label: string }).label))) return false;
-  const hours = (booking.selected_package as { hours?: number } | null)?.hours;
-  if (hours !== input.hours) return false;
   if (Number(booking.applied_commission_rate) !== amounts.commissionRate) return false;
   if (Math.abs(Number(booking.total_amount) - amounts.totalAmount) > 0.001) return false;
   return true;
@@ -236,11 +228,14 @@ export async function POST(request: NextRequest) {
         .eq('provider_id', providerId)
         .eq('status', 'pending_payment')
         .eq('payment_status', 'pending')
+        // Once the cleanup job has claimed a hold it will be cancelled: do not extend it.
+        .eq('hold_expiration_processing', false)
         .select('id, hold_expires_at').maybeSingle();
-      if (refreshError || !refreshed) {
-        console.error('Could not re-extend expired booking hold:', refreshError?.message);
+      if (refreshError) {
+        console.error('Could not re-extend expired booking hold:', refreshError.message);
         return NextResponse.json({ error: 'Could not refresh the expired hold. Please retry.' }, { status: 503 });
       }
+      if (!refreshed) return NextResponse.json({ error: 'This payment hold has expired. Please book again.' }, { status: 409 });
       // Count again now that the hold is written, so parallel requests cannot pass the limit.
       const after = await countUnpaidHolds(service, auth.user.id);
       if (after && after.active > MAX_ACTIVE_HOLDS) {

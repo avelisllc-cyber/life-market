@@ -2345,6 +2345,7 @@ export const translations = [
     "您好 {providerName},\n\n客户已支付 LifeCrew 预约 {bookingCode} 的款项。\n\n服务：{service}\n服务日期：{serviceDate}\n客户：{customerName}\n总额：{totalAmount}\n\n预约已确认。请通过 LifeCrew 消息协调时间和服务细节。所有沟通和付款请在 LifeCrew 内进行，以保障您的权益。\n\n专家款项按预约条款单独处理，不会自动转账。\n\n— LifeCrew，由 Avelis LLC 运营",
   ],
   ["Skip", "Omitir", "跳过"],
+  ["Your reservation time has ended. Please book again.", "El tiempo de tu reserva ha terminado. Vuelve a reservar.", "您的预订保留时间已结束，请重新预约。"],
   ["Get started", "Comenzar", "开始使用"],
   ["LifeCrew logo", "Logotipo de LifeCrew", "LifeCrew 标志"],
   ["Onboarding pages", "Páginas de introducción", "引导页"],

@@ -1320,6 +1320,10 @@ function firstOpenSlot(
   return null;
 }
 
+function holdStillActive(holdExpiresAt: string): boolean {
+  return Date.parse(holdExpiresAt) > Date.now();
+}
+
 function getBookingWindow(): { min: string; max: string } {
   const days = getNext14Days();
   const max = new Date(days[days.length - 1]);
@@ -4564,7 +4568,8 @@ export default function HomePage() {
     window.location.assign(data.url);
   }
 
-  async function reserveBooking(
+  // Asks the server to hold the slot, or to extend the hold this booking already has.
+  async function requestHold(
     booking: LocalBooking,
     pro: Provider,
     quote: Quote,
@@ -4610,11 +4615,20 @@ export default function HomePage() {
       holdExpiresAt?: string;
       error?: string;
     };
+    if (response.status === 409 || response.status === 429) {
+      pendingCheckoutRef.current = null;
+      setAvailabilityTick((tick) => tick + 1);
+    }
+    return { response, data };
+  }
+
+  async function reserveBooking(
+    booking: LocalBooking,
+    pro: Provider,
+    quote: Quote,
+  ) {
+    const { response, data } = await requestHold(booking, pro, quote);
     if (!response.ok || !data.bookingId || !data.holdExpiresAt) {
-      if (response.status === 409 || response.status === 429) {
-        pendingCheckoutRef.current = null;
-        setAvailabilityTick((tick) => tick + 1);
-      }
       throw new Error(data.error ?? "Could not reserve the booking.");
     }
     const reserved = { ...booking, id: data.bookingId };
@@ -4638,6 +4652,39 @@ export default function HomePage() {
     setStatusMsg("");
     setBookingReview({ booking: reserved, holdExpiresAt: data.holdExpiresAt });
     commitBookings(mergeBookingLists(bookingsRef.current, [reserved]));
+  }
+
+  // The review screen may stay open longer than the hold lasts, so hold the slot
+  // again before paying. The booking's message was already sent and is not resent.
+  async function confirmAndCheckout(review: {
+    booking: LocalBooking;
+    holdExpiresAt: string;
+  }) {
+    if (!selectedPro || !selectedQuote) return false;
+    setStatusMsg("");
+    const { response, data } = await requestHold(
+      review.booking,
+      selectedPro,
+      selectedQuote,
+    );
+    if (response.status === 409) {
+      setBookingReview(null);
+      if (holdStillActive(review.holdExpiresAt)) {
+        throw new Error(data.error ?? "Could not reserve the booking.");
+      }
+      // The ended hold would otherwise still mark this slot as booked in the form.
+      commitBookings(
+        bookingsRef.current.filter((item) => item.code !== review.booking.code),
+      );
+      setStatusMsg("Your reservation time has ended. Please book again.");
+      return false;
+    }
+    if (!response.ok || !data.bookingId || !data.holdExpiresAt) {
+      throw new Error(data.error ?? "Could not reserve the booking.");
+    }
+    setBookingReview({ ...review, holdExpiresAt: data.holdExpiresAt });
+    await beginStripeCheckout({ ...review.booking, id: data.bookingId });
+    return true;
   }
 
   async function runCheckoutAction(
@@ -8637,10 +8684,10 @@ onClick={async () => {
                   type="button"
                   disabled={isCheckoutLoading}
                   onClick={() =>
-                    void runCheckoutAction(async () => {
-                      await beginStripeCheckout(bookingReview.booking);
-                      return true;
-                    }, "Could not start Stripe checkout.")
+                    void runCheckoutAction(
+                      () => confirmAndCheckout(bookingReview),
+                      "Could not start Stripe checkout.",
+                    )
                   }
                   className="w-full rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-60"
                 >

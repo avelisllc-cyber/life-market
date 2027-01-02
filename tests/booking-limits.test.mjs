@@ -121,14 +121,14 @@ test('ten unpaid attempts in a day stop further ones; paid and older ones do not
   assert.equal(rows.length, 12);
 });
 
-// The stored row has to match the request for an expired hold to be renewed. The
-// route compares hours and add-ons inside `booking`, so these tests send them there.
-const renew = () => request('LM-again', { hours: 2, addOns: [] });
+// The stored row has to match the request for an expired hold to be renewed.
 const expired = (changes) => hold('LM-again', {
   provider_id: 'pro-1', preferred_date: futureDate, preferred_time_slot: 'morning',
   add_ons: [], selected_package: { hours: 2 }, total_amount: 105, applied_commission_rate: 0.18,
-  hold_expires_at: ago(1), ...changes,
+  hold_expires_at: ago(1), hold_expiration_processing: false, ...changes,
 });
+// Sends hours and add-ons where the site does: beside `booking`, not inside it.
+const renew = () => request('LM-again');
 
 test('an expired hold can be renewed only within an hour of the first attempt', async () => {
   world([expired({ created_at: ago(30) })]);
@@ -136,6 +136,29 @@ test('an expired hold can be renewed only within an hour of the first attempt', 
   const rows = world([expired({ created_at: ago(61) })]);
   assert.equal((await renew()).status, 409);
   assert.ok(Date.parse(rows[0].hold_expires_at) < Date.now());
+});
+
+test('a renewed hold keeps the same booking and holds the slot again', async () => {
+  const rows = world([expired()]);
+  const response = await renew();
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).bookingId, 'LM-again');
+  assert.equal(rows.length, 1);
+  assert.ok(Date.parse(rows[0].hold_expires_at) > Date.now());
+});
+
+test('a hold is not renewed when hours or add-ons differ, or cleanup has claimed it', async () => {
+  for (const changes of [
+    { selected_package: { hours: 3 } },
+    { add_ons: ['Deep clean'] },
+    { hold_expiration_processing: true },
+  ]) {
+    const rows = world([expired(changes)]);
+    const before = rows[0].hold_expires_at;
+    assert.equal((await renew()).status, 409, JSON.stringify(changes));
+    assert.equal(rows[0].hold_expires_at, before);
+    assert.equal(rows.length, 1);
+  }
 });
 
 test('renewing an expired hold also respects the limit', async () => {
