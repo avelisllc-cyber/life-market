@@ -25,7 +25,7 @@ test('marketplace reads approved Pros and preserves empty results and errors', a
   };
   assert.deepEqual(await loadApprovedMarketplacePros(client), []);
   assert.deepEqual(calls, [
-    ['from', 'pros'], ['select', '*'], ['eq', 'status', 'approved'],
+    ['from', 'pros_public'], ['select', '*'], ['eq', 'status', 'approved'],
     ['order', 'full_name', { ascending: true }],
   ]);
   result = { data: [{ id: 'real-pro', status: 'approved' }], error: null };

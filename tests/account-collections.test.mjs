@@ -65,6 +65,9 @@ test('booking inserts preserve a finite total and report successful Supabase per
   assert.equal(failed.ok, false);
   assert.equal(failed.mode, 'local');
   assert.equal(failed.error, 'insert rejected');
+  // The database no longer lets the browser create bookings: keep it local without a sync error.
+  insertError = { code: '42501', message: 'permission denied for table bookings' };
+  assert.deepEqual(await saveBooking(booking, false), { ok: true, mode: 'local' });
 });
 
 test('sync reconciles an owned pending payment reservation without updating its locked slot', async () => {

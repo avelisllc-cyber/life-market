@@ -16,7 +16,7 @@ export async function loadApprovedMarketplacePros(client: SupabaseClient) {
 }
 
 async function fetchApprovedMarketplacePros(client: SupabaseClient): Promise<unknown[]> {
-  const { data, error } = await client.from('pros')
+  const { data, error } = await client.from('pros_public')
     .select('*').eq('status', 'approved').order('full_name', { ascending: true });
   if (error) throw new Error(error.message);
   return data ?? [];

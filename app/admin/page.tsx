@@ -229,7 +229,7 @@ function OverviewTab({ onSelectTab, onInspectBooking, bookingOverview, onBooking
 
 interface FoundingPro {
   id: string; userId: string | null; fullName: string; businessName: string; category: string;
-  zipCodes: string[]; cslbLicenseNumber: string; cslbVerified: boolean; status: string;
+  zipCodes: string[]; cslbLicenseNumber: string; cslbVerified: boolean; insuranceVerified: boolean; status: string;
   isFoundingPro: boolean; promoEndsAt: string | null; rejectionReason: string | null;
   photos: Array<{ label: string; url: string | null; path: string | null }>;
   identityDocumentType: string | null; verificationStatus: string; verificationProvider: string;
@@ -295,7 +295,7 @@ function FoundingProTab() {
     setLoading(true); setNotice('');
     if (!supabase) { setLoading(false); return; }
     let query = supabase.from('pros')
-      .select('id, user_id, full_name, business_name, category, zip_codes, cslb_license_number, cslb_verified, status, is_founding_pro, founding_pro_promo_ends_at, rejection_reason, badge_tier, avatar_url, verification_photo_path, verification_photo_front_path, verification_photo_back_path, verification_selfie_path, verification_vehicle_tool_path, identity_document_type, identity_document_front_path, identity_document_back_path, identity_selfie_path, verification_status, verification_provider, background_check_status, background_check_checked_at, background_check_provider, created_at');
+      .select('id, user_id, full_name, business_name, category, zip_codes, cslb_license_number, cslb_verified, insurance_verified, status, is_founding_pro, founding_pro_promo_ends_at, rejection_reason, badge_tier, avatar_url, verification_photo_path, verification_photo_front_path, verification_photo_back_path, verification_selfie_path, verification_vehicle_tool_path, identity_document_type, identity_document_front_path, identity_document_back_path, identity_selfie_path, verification_status, verification_provider, background_check_status, background_check_checked_at, background_check_provider, created_at');
     if (backgroundFilter !== 'all') query = query.eq('background_check_status', backgroundFilter);
     const { data, error } = await query.order('created_at', { ascending: false }).limit(200);
     if (error) { setNotice(`Could not load the review queue: ${error.message}`); setLoading(false); return; }
@@ -329,6 +329,7 @@ function FoundingProTab() {
         fullName: String(rec.full_name ?? ''), businessName: String(rec.business_name ?? ''),
         category: String(rec.category ?? ''), zipCodes: Array.isArray(rec.zip_codes) ? (rec.zip_codes as string[]) : [],
         cslbLicenseNumber: String(rec.cslb_license_number ?? ''), cslbVerified: Boolean(rec.cslb_verified),
+        insuranceVerified: Boolean(rec.insurance_verified),
         status: String(rec.status ?? 'pending'), isFoundingPro: Boolean(rec.is_founding_pro),
         promoEndsAt: (rec.founding_pro_promo_ends_at as string | null) ?? null,
         rejectionReason: (rec.rejection_reason as string | null) ?? null,
@@ -422,7 +423,7 @@ function FoundingProTab() {
       : approved ? `${pro.fullName} approved as Founding Pro. The recorded promotion end date is ${dateLabel(promoEnds)}; checkout does not yet apply a promotional rate.` : `${pro.fullName} rejected.`);
   }
 
-  async function updatePro(pro: FoundingPro, patch: { status: 'suspended' } | { badge_tier: string }) {
+  async function updatePro(pro: FoundingPro, patch: { status: 'suspended' } | { badge_tier: string } | { insurance_verified: boolean }) {
     if (!supabase) { setNotice('Supabase is not configured.'); return; }
     setBusyId(pro.id); setNotice('');
     const { data, error } = await supabase.from('pros').update(patch).eq('id', pro.id).select('id').maybeSingle();
@@ -431,7 +432,7 @@ function FoundingProTab() {
       setBusyId(null);
       return;
     }
-    await logAudit('pro_updated', 'pro', pro.id, { status: pro.status, badge_tier: pro.badgeTier }, patch);
+    await logAudit('pro_updated', 'pro', pro.id, { status: pro.status, badge_tier: pro.badgeTier, insurance_verified: pro.insuranceVerified }, patch);
     setBusyId(null);
     await load();
     setNotice(`${pro.fullName} updated.`);
@@ -508,6 +509,19 @@ function FoundingProTab() {
                   </div>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${pro.status === 'approved' ? 'bg-emerald-100 text-emerald-800' : pro.status === 'rejected' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>{humanStatus(pro.status)}</span>
                 </div>
+                <label className="mt-3 flex items-start gap-2 text-sm font-semibold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={pro.insuranceVerified}
+                    disabled={busyId === pro.id}
+                    onChange={(event) => void updatePro(pro, { insurance_verified: event.target.checked })}
+                    className="mt-0.5 h-4 w-4"
+                  />
+                  <span>
+                    Insurance verified
+                    <span className="block text-xs font-normal text-slate-500">Tick only after you have checked the Pro&apos;s proof of insurance.</span>
+                  </span>
+                </label>
                 <BackgroundCheckForm
                   key={`${pro.id}-${pro.backgroundCheckStatus}-${pro.backgroundCheckCheckedAt}-${pro.backgroundCheckProvider}`}
                   pro={pro} busy={busyId === pro.id} onSave={saveBackgroundCheck}

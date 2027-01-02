@@ -1037,6 +1037,11 @@ export async function saveBooking(
         }
         const { error, status } = await supabase.from('bookings').insert(insertFields);
         if (error) {
+          if (error.code === '42501') {
+            // Only the server creates bookings. One that exists only in this browser stays local.
+            saveLocally();
+            return { ok: true, mode: 'local' };
+          }
           if (error.code === 'LM001') return { ok: false, error: error.message, mode: 'supabase' };
           if (isSlotConflict(error) || status === 409) {
             return resolveConflict(true, { code: error.code, message: error.message });

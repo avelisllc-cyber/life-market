@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
       const environment = getSupabaseEnvironment();
       if (!environment) return NextResponse.json({ error: 'Pro pricing is unavailable.' }, { status: 503 });
       const client = createClient(environment.url, environment.anonKey, { auth: { persistSession: false } });
-      const result = await client.from('pros').select('hourly_rate, loyalty_tier')
+      const result = await client.from('pros_public').select('hourly_rate, loyalty_tier')
         .eq('id', providerId).eq('status', 'approved').maybeSingle();
       if (result.error || !result.data) return NextResponse.json({ error: 'Could not load Pro pricing.' }, { status: 503 });
       provider = result.data;

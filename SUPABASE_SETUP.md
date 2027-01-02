@@ -63,6 +63,18 @@
    the server uses its service-role key when configured, otherwise the anonymous
    read policy from Phase H. A configured database error is reported rather than
    silently substituting rates during checkout.
+   **Permission lockdown (run last, in this order).** On an existing project:
+   1. `migrations/phase_ah_public_pros_view.sql` adds `pros_public`.
+   2. Deploy or restart the app with the code that reads `pros_public`.
+   3. `migrations/phase_ai_lock_permissions.sql` locks down Pros, bookings,
+      payouts, owner-rights functions and leads.
+   4. `checks/verify_permissions.sql` (read-only) should report no `FAIL`.
+
+   To undo, run `rollback/phase_ai_rollback.sql`, then revert the code, then
+   run `rollback/phase_ah_rollback.sql`. Do not re-run earlier migrations after
+   `phase_ai`: they would restore the old, looser policies and grants.
+   Admins set **Insurance verified** per Pro in the admin console; the Pro's own
+   claim is ignored by the database.
 2. Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` and
    `NEXT_PUBLIC_SUPABASE_ANON_KEY` from **Project Settings → API**. Do not put a
    service-role key in a `NEXT_PUBLIC_` variable or in browser code.
@@ -95,7 +107,8 @@
    where email = 'admin@example.com';
    ```
 
-6. Confirm that anonymous users can read approved Pros but cannot read or write
+6. Confirm that anonymous users can read approved Pros through `pros_public`
+   only, and cannot read or write
    bookings, messages, reviews, notifications, or saved addresses. Signed-in
    customers and assigned Pros can access only bookings in which they participate.
    Profile fields are owner-readable; users can update their own name, ZIP, and
