@@ -21,7 +21,7 @@ with checks(check_name, ok) as (
           and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype)
           and p.proname not in ('appeal_dispute', 'can_access_dispute_id',
             'dispute_opening_window_allows', 'dispute_participant_role',
-            'get_pro_booked_slots', 'is_life_market_admin', 'unlock_lead')
+            'get_pro_booked_slots', 'is_life_market_admin', 'my_booking_contacts', 'unlock_lead')
           and (has_function_privilege('anon', p.oid, 'execute')
             or has_function_privilege('authenticated', p.oid, 'execute')))),
     ('Lead photos are not public',

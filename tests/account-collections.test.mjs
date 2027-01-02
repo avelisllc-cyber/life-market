@@ -268,6 +268,7 @@ test('overlapping booking loads clear resolved conflict markers without affectin
   const calls = [];
   globalThis.accountTestClient = {
     auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
+    rpc: async () => ({ data: [], error: null }),
     from(table) {
       calls.push(table);
       return {
@@ -331,6 +332,7 @@ test('stale bookings whose messages are unavailable are skipped without an accou
   ];
   globalThis.accountTestClient = {
     auth: { getSession: async () => ({ data: { session: { user: { id: 'account-a' } } }, error: null }) },
+    rpc: async () => ({ data: [], error: null }),
     from(table) {
       return {
         select() { return this; },

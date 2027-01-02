@@ -11,7 +11,7 @@ import type {
   ServiceProof,
 } from '@/lib/lifeMarket';
 import { maskContactDetails } from '@/lib/lifeMarket';
-import { forPro, PRO_BOOKING_COLUMNS } from '@/lib/lifemarket/pro-bookings';
+import { BOOKING_COLUMNS, forPro, PRO_BOOKING_COLUMNS } from '@/lib/lifemarket/pro-bookings';
 import { isOwnPendingPaymentBooking, isResolvedBookingConflict, isProofNotification, SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
 import {
   ALL_WEEKDAYS,
@@ -304,6 +304,50 @@ export function toLocalRow(row: Record<string, unknown>, index: number): Booking
   };
 }
 
+type BookingRecord = Record<string, unknown>;
+
+/**
+ * Adds the customer's own email and saved address to their booking rows. They
+ * are needed to resume an unpaid booking, and the browser cannot select them.
+ */
+async function withOwnContacts(
+  supabase: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  userId: string,
+  rows: BookingRecord[]
+): Promise<{ data: BookingRecord[]; error: { message: string } | null }> {
+  if (!rows.some((row) => row.customer_id === userId)) return { data: rows, error: null };
+  let idColumn = 'booking_id';
+  let { data, error } = await supabase.rpc('my_booking_contacts');
+  if (error?.code === 'PGRST202') {
+    // phase_an has not been run yet, so the columns are still readable.
+    idColumn = 'id';
+    ({ data, error } = await supabase.from('bookings')
+      .select('id, customer_email, saved_address_id').eq('customer_id', userId));
+  }
+  if (error) return { data: rows, error };
+  const contacts = new Map(((data ?? []) as BookingRecord[]).map((item) => [String(item[idColumn]), item]));
+  return {
+    data: rows.map((row) => {
+      const contact = row.customer_id === userId ? contacts.get(String(row.id)) : undefined;
+      return contact
+        ? { ...row, customer_email: contact.customer_email, saved_address_id: contact.saved_address_id }
+        : row;
+    }),
+    error: null,
+  };
+}
+
+/** A remote row cannot carry the contact fields, so keep the ones this device has. */
+function fromRemoteRow(row: BookingRecord, local: BookingData): BookingData {
+  const remote = toLocalRow(row, 0);
+  return {
+    ...remote,
+    messages: local.messages,
+    customerEmail: local.customerEmail,
+    savedAddressId: local.savedAddressId,
+  };
+}
+
 export async function loadBookings(): Promise<DataServiceResult<BookingData[]>> {
   const context = await authenticatedContext();
   if (!context) {
@@ -323,14 +367,19 @@ export async function loadBookings(): Promise<DataServiceResult<BookingData[]>> 
 async function loadAuthenticatedBookings(
   context: NonNullable<Awaited<ReturnType<typeof authenticatedContext>>>
 ): Promise<DataServiceResult<BookingData[]>> {
-  const { data: customerBookings, error: customerError } = await context.supabase
+  const { data: customerRows, error: customerError } = await context.supabase
     .from('bookings')
-    .select('*')
+    .select(BOOKING_COLUMNS)
     .eq('customer_id', context.userId)
     .order('created_at', { ascending: false });
 
   if (customerError) {
     return { ok: false, data: readLocalBookings(), error: customerError.message, mode: 'local' };
+  }
+  const { data: customerBookings, error: contactsError } = await withOwnContacts(
+    context.supabase, context.userId, (customerRows ?? []) as unknown as BookingRecord[]);
+  if (contactsError) {
+    return { ok: false, data: readLocalBookings(), error: contactsError.message, mode: 'local' };
   }
 
   const { data: ownPros, error: prosError } = await context.supabase
@@ -342,7 +391,7 @@ async function loadAuthenticatedBookings(
   }
 
   const proIds = (ownPros ?? []).map((pro) => String(pro.id));
-  let proBookings: Array<NonNullable<typeof customerBookings>[number]> = [];
+  let proBookings: BookingRecord[] = [];
   if (proIds.length > 0) {
     const { data, error } = await context.supabase
       .from('bookings')
@@ -352,26 +401,24 @@ async function loadAuthenticatedBookings(
     if (error) {
       return { ok: false, data: readLocalBookings(), error: error.message, mode: 'local' };
     }
-    proBookings = ((data ?? []) as unknown as Record<string, unknown>[])
-      .map((row) => forPro(row, context.userId)) as typeof proBookings;
+    proBookings = ((data ?? []) as unknown as BookingRecord[])
+      .map((row) => forPro(row, context.userId));
     if (typeof console !== "undefined") {
       console.debug("[load-auth-bookings]", {
         userId: context.userId,
         proIds,
-        customerBookingCount: customerBookings?.length ?? 0,
+        customerBookingCount: customerBookings.length,
         proBookingCount: proBookings.length,
       });
     }
   }
 
-  const rowsById = new Map<string, NonNullable<typeof customerBookings>[number]>();
+  const rowsById = new Map<string, BookingRecord>();
   // A Pro who booked themselves keeps the full customer row, which comes first.
-  for (const row of [...(customerBookings ?? []), ...proBookings]) {
+  for (const row of [...customerBookings, ...proBookings]) {
     if (!rowsById.has(String(row.id))) rowsById.set(String(row.id), row);
   }
-  const bookings = [...rowsById.values()].map((row, index) =>
-    toLocalRow(row as unknown as Record<string, unknown>, index)
-  );
+  const bookings = [...rowsById.values()].map((row, index) => toLocalRow(row, index));
   const unavailableBookingCodes = new Set<string>();
   for (const booking of bookings) {
     const { data: messages, error: messagesError } = await context.supabase
@@ -743,7 +790,7 @@ export async function saveBooking(
     writeLocalRecords(BOOKING_CONFLICTS_KEY, conflicts);
   };
   const reconcileBooking = (row: Record<string, unknown>) => {
-    const remote = { ...toLocalRow(row, 0), messages: booking.messages };
+    const remote = fromRemoteRow(row, booking);
     setConflictSuppressed(false);
     writeLocalBookings(
       [remote, ...readLocalBookings().filter((item) => item.code !== booking.code)],
@@ -816,9 +863,9 @@ export async function saveBooking(
   // A Pro saving a customer's booking reads only the Pro view of it.
   const savingAsPro = Boolean(booking.customerId && booking.customerId !== userId);
   async function findBookingByCode() {
-    const columns: string = savingAsPro ? PRO_BOOKING_COLUMNS : '*';
-    const { data, error } = await supabase.from('bookings').select(columns).eq('code', booking.code).maybeSingle();
-    const row = data as unknown as Record<string, unknown> | null;
+    const { data, error } = await supabase.from('bookings').select(BOOKING_COLUMNS)
+      .eq('code', booking.code).maybeSingle();
+    const row = data as unknown as BookingRecord | null;
     return { data: row && savingAsPro ? forPro(row, userId) : row, error };
   }
 
@@ -1729,14 +1776,16 @@ async function syncCustomerData(
   for (const booking of localBookings) {
     if (suppressed.has(`${context.userId}:${booking.code}`) ||
         readLocalRecords<string>(BOOKING_CONFLICTS_KEY).includes(`${context.userId}:${booking.code}`)) {
-      const { data, error } = await context.supabase.from('bookings').select('*')
+      const found = await context.supabase.from('bookings').select(BOOKING_COLUMNS)
         .eq('code', booking.code).maybeSingle();
+      const data = found.data as unknown as BookingRecord | null;
+      const error = found.error;
       if (error) {
         errors.push(`Booking ${booking.code}: Could not verify booking: ${error.message}`);
       } else if (data && data.code === booking.code &&
           (data.customer_id == null || data.customer_id === context.userId) &&
           (isResolvedBookingConflict(data) || isOwnPendingPaymentBooking(data, context.userId))) {
-        const remote = { ...toLocalRow(data, 0), messages: booking.messages };
+        const remote = fromRemoteRow(data, booking);
         clearResolvedConflicts(context.userId, [remote]);
         writeLocalBookings([remote, ...readLocalBookings().filter((item) => item.code !== booking.code)], false);
         reconciledBookings.push(remote);
