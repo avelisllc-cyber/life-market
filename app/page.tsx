@@ -2546,7 +2546,8 @@ export default function HomePage() {
           );
           bookingsRef.current = next;
           setBookings(next);
-          writeLocalBookings(next);
+          // The message is already on screen, so nothing has to be reloaded.
+          writeLocalBookings(next, false);
         },
         (error) => {
           setMessagingStatusMsg(
@@ -3229,6 +3230,10 @@ export default function HomePage() {
           );
         });
     }
+    // Another tab changing an unrelated setting is no reason to reload bookings.
+    function syncFromOtherTab(event: StorageEvent) {
+      if (event.key === null || event.key === "life-market-bookings") syncBookings();
+    }
     window.addEventListener("life-market:open-bookings", openBookings);
     window.addEventListener("life-market:open-pro-dashboard", openProDashboard);
     window.addEventListener("life-market:close-pro-dashboard", closeProDashboard);
@@ -3238,7 +3243,7 @@ export default function HomePage() {
     );
     window.addEventListener("life-market:bookings-change", syncBookings);
     window.addEventListener("life-market:auth-change", syncBookings);
-    window.addEventListener("storage", syncBookings);
+    window.addEventListener("storage", syncFromOtherTab);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("life-market:open-bookings", openBookings);
@@ -3256,7 +3261,7 @@ export default function HomePage() {
       );
       window.removeEventListener("life-market:bookings-change", syncBookings);
       window.removeEventListener("life-market:auth-change", syncBookings);
-      window.removeEventListener("storage", syncBookings);
+      window.removeEventListener("storage", syncFromOtherTab);
     };
   }, []);
 

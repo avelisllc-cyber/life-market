@@ -12,7 +12,7 @@ import type {
 } from '@/lib/lifeMarket';
 import { maskContactDetails } from '@/lib/lifeMarket';
 import { BOOKING_COLUMNS, forPro, PRO_BOOKING_COLUMNS } from '@/lib/lifemarket/pro-bookings';
-import { isOwnPendingPaymentBooking, isResolvedBookingConflict, isProofNotification, SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
+import { isLegacyDemoBooking, isOwnPendingPaymentBooking, isResolvedBookingConflict, isProofNotification, SLOT_CONFLICT_MESSAGE } from '@/lib/lifemarket/booking-display';
 import {
   ALL_WEEKDAYS,
   type BlockedDate,
@@ -348,6 +348,82 @@ function fromRemoteRow(row: BookingRecord, local: BookingData): BookingData {
   };
 }
 
+const CLOSED_STATUSES = ['Completed', 'Cancelled', 'completed', 'cancelled'];
+
+/** The number on the Bookings badge. It asks for ids and statuses only. */
+export async function countActiveBookings(): Promise<number> {
+  const isActive = (booking: { id?: string; status?: string }) =>
+    !isLegacyDemoBooking(booking) && !CLOSED_STATUSES.includes(booking.status ?? '');
+  const context = await authenticatedContext();
+  if (!context) return readLocalBookings().filter(isActive).length;
+
+  const { data, error } = await context.supabase
+    .from('bookings')
+    .select('id, status')
+    .eq('customer_id', context.userId);
+  if (error) {
+    return readLocalBookings()
+      .filter((booking) => booking.customerId === context.userId && isActive(booking)).length;
+  }
+  return (data ?? []).filter(isActive).length;
+}
+
+// The booking ids travel in the request address, so they are sent in groups.
+// The database returns a limited number of rows at a time, so each group is
+// read page by page.
+const MESSAGE_BOOKING_GROUP = 100;
+const MESSAGE_PAGE = 1000;
+
+/**
+ * Reads the messages of many bookings together. The database rules alone decide
+ * which rows this account gets back.
+ */
+async function fetchBookingMessages(
+  supabase: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  bookingIds: string[]
+): Promise<{ data: Map<string, BookingRecord[]>; error: { message: string } | null }> {
+  const byBooking = new Map<string, BookingRecord[]>();
+  for (let start = 0; start < bookingIds.length; start += MESSAGE_BOOKING_GROUP) {
+    const group = bookingIds.slice(start, start + MESSAGE_BOOKING_GROUP);
+    let received = 0;
+    for (;;) {
+      const { data, error, count } = await supabase
+        .from('messages')
+        .select('booking_id, body, content, sender_role, attachments, created_at, id, has_masked_contact', { count: 'exact' })
+        .in('booking_id', group)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(received, received + MESSAGE_PAGE - 1);
+      if (error) return { data: byBooking, error };
+      const rows = (data ?? []) as BookingRecord[];
+      for (const row of rows) {
+        const bookingId = String(row.booking_id);
+        const existing = byBooking.get(bookingId);
+        if (existing) existing.push(row);
+        else byBooking.set(bookingId, [row]);
+      }
+      received += rows.length;
+      // The server's page can be smaller than ours, so stop on the total.
+      if (rows.length === 0 || received >= (count ?? 0)) break;
+    }
+  }
+  return { data: byBooking, error: null };
+}
+
+function toChatMessage(row: BookingRecord): ChatMessage {
+  const safeText = maskContactDetails(String(row.body ?? row.content ?? ''));
+  return {
+    id: String(row.id),
+    sender: row.sender_role === 'pro' ? 'pro' : 'customer',
+    text: safeText.value,
+    attachments: Array.isArray(row.attachments)
+      ? row.attachments as ImageAttachment[]
+      : [],
+    createdAt: String(row.created_at ?? ''),
+    hasMaskedContact: Boolean(row.has_masked_contact) || safeText.wasFiltered,
+  };
+}
+
 export async function loadBookings(): Promise<DataServiceResult<BookingData[]>> {
   const context = await authenticatedContext();
   if (!context) {
@@ -410,50 +486,16 @@ async function loadAuthenticatedBookings(
   for (const row of [...customerBookings, ...proBookings]) {
     if (!rowsById.has(String(row.id))) rowsById.set(String(row.id), row);
   }
-  const bookings = [...rowsById.values()].map((row, index) => toLocalRow(row, index));
-  const unavailableBookingCodes = new Set<string>();
-  for (const booking of bookings) {
-    const { data: messages, error: messagesError } = await context.supabase
-      .from('messages')
-      .select('body, content, sender_role, attachments, created_at, id, has_masked_contact')
-      .eq('booking_id', booking.id ?? '')
-      .order('created_at', { ascending: true });
-    if (messagesError) {
-      if (isBookingNotAvailableError(messagesError.message)) {
-        // Stale local bookings that the account can no longer access are dropped
-        // instead of surfacing them (or an account-sync banner) to the user.
-        // The booking is not available to this account: never keep a sync-conflict
-        // marker for it so it cannot re-trigger life-market-booking-sync-conflicts.
-        unavailableBookingCodes.add(booking.code);
-        void removeBookingConflict(context.userId, booking.code);
-        continue;
-      }
-      // Do not fall back to an empty/local list here: confirmed bookings must
-      // stay visible even when messages cannot be loaded (RLS/column mismatch).
-      const mapped = bookings
-        .filter((candidate) => !unavailableBookingCodes.has(candidate.code))
-        .map((candidate) => candidate.id ? { ...candidate, messages: [] } : candidate);
-      void clearResolvedConflicts(context.userId, mapped);
-      return { ok: true, data: mapped, mode: 'supabase' };
-    }
-    if (messages) {
-      booking.messages = messages.map((row) => {
-        const safeText = maskContactDetails(String(row.body ?? row.content ?? ''));
-        return {
-          id: String(row.id),
-          sender: row.sender_role === 'pro' ? 'pro' : 'customer',
-          text: safeText.value,
-          attachments: Array.isArray(row.attachments)
-            ? row.attachments as ImageAttachment[]
-            : [],
-          createdAt: String(row.created_at ?? ''),
-          hasMaskedContact: Boolean(row.has_masked_contact) || safeText.wasFiltered,
-        };
-      });
-    }
+  const data = [...rowsById.values()].map((row, index) => toLocalRow(row, index));
+  const messages = await fetchBookingMessages(
+    context.supabase, data.map((booking) => booking.id ?? '').filter(Boolean));
+  clearResolvedConflicts(context.userId, data);
+  // Confirmed bookings must stay visible even when messages cannot be loaded
+  // (RLS/column mismatch), so they are returned without messages.
+  if (messages.error) return { ok: true, data, mode: 'supabase' };
+  for (const booking of data) {
+    booking.messages = (messages.data.get(booking.id ?? '') ?? []).map(toChatMessage);
   }
-  const data = bookings.filter((booking) => !unavailableBookingCodes.has(booking.code));
-clearResolvedConflicts(context.userId, data);
   // Hydrate proofs from private storage via signed URLs for every booking that
   // has a UUID id (photos may be uploaded before the booking is Completed).
   // Per-phase merge so partial/missing proofs never wipe existing fallbacks.

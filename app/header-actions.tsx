@@ -4,18 +4,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import SupabaseAccount from './supabase-account';
-import { getSupabaseClient } from '@/lib/supabase/client';
-import { loadBookings } from '@/lib/dataService';
+import { useActiveBookingCount } from './use-active-booking-count';
 import { useAdminAccess } from './admin-access-provider';
 import { useLanguage } from './language-provider';
 import { BrandText } from './brand-wordmark';
 import LanguageSwitcher from './language-switcher';
-import { isLegacyDemoBooking } from '@/lib/lifemarket/booking-display';
-
-interface LocalBooking {
-  id?: string;
-  status?: string;
-}
 
 interface SavedProSummary {
   id: string;
@@ -65,7 +58,7 @@ const MENU_ACTIONS = [
 export default function HeaderActions() {
   const { t } = useLanguage();
   const canAccessAdmin = useAdminAccess();
-  const [activeCount, setActiveCount] = useState(0);
+  const activeCount = useActiveBookingCount();
   const [savedPros, setSavedPros] = useState<SavedProSummary[]>([]);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -103,47 +96,6 @@ export default function HeaderActions() {
       body.style.overflow = previous.bodyOverflow;
     };
   }, [isMenuOpen]);
-
-  useEffect(() => {
-    let active = true;
-    async function syncCount() {
-      const supabase = getSupabaseClient();
-      const { data: authData, error: authError } = supabase
-        ? await supabase.auth.getSession()
-        : { data: { session: null }, error: null };
-      if (!active) return;
-      if (!authError && authData.session) {
-        const result = await loadBookings();
-        if (!active) return;
-        const ownedBookings = (result.data ?? []).filter(
-          (booking) => booking.customerId === authData.session?.user.id && !isLegacyDemoBooking(booking)
-        );
-        setActiveCount(ownedBookings.filter((booking) =>
-          !['Completed', 'Cancelled'].includes(booking.status)
-        ).length);
-        return;
-      }
-      try {
-        const bookings = JSON.parse(
-          window.localStorage.getItem('life-market-bookings') ?? '[]'
-        ) as LocalBooking[];
-        setActiveCount(Array.isArray(bookings)
-          ? bookings.filter((booking) => !isLegacyDemoBooking(booking) && !['Completed', 'Cancelled', 'completed', 'cancelled'].includes(booking.status ?? '')).length
-          : 0);
-      } catch {
-        setActiveCount(0);
-      }
-    }
-
-    syncCount();
-    window.addEventListener('life-market:bookings-change', syncCount);
-    window.addEventListener('life-market:auth-change', syncCount);
-    return () => {
-      active = false;
-      window.removeEventListener('life-market:bookings-change', syncCount);
-      window.removeEventListener('life-market:auth-change', syncCount);
-    };
-  }, []);
 
   useEffect(() => {
     function syncSavedPros(event?: Event) {

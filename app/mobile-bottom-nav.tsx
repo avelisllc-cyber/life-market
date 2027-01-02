@@ -4,10 +4,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, 
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
 import type { LottieHandle, LottieSvgProps } from 'lottie-react';
-import { getSupabaseClient } from '@/lib/supabase/client';
-import { loadBookings } from '@/lib/dataService';
+import { useActiveBookingCount } from './use-active-booking-count';
 import { useLanguage } from './language-provider';
-import { isLegacyDemoBooking } from '@/lib/lifemarket/booking-display';
 
 // lottie-web needs `document`, so it is kept out of the server render.
 const LottieSvg = dynamic(() => import('lottie-react').then((module) => module.LottieSvg as ComponentType<LottieSvgProps>), {
@@ -115,49 +113,12 @@ export default function MobileBottomNav() {
   const { t } = useLanguage();
   const pathname = usePathname();
   const router = useRouter();
-  const [activeCount, setActiveCount] = useState(0);
+  const activeCount = useActiveBookingCount();
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     () => window.matchMedia(REDUCED_MOTION_QUERY).matches,
     () => false
   );
-
-  useEffect(() => {
-    let active = true;
-    async function syncBookings() {
-      const supabase = getSupabaseClient();
-      const { data: authData, error: authError } = supabase
-        ? await supabase.auth.getSession()
-        : { data: { session: null }, error: null };
-      if (!active) return;
-      if (!authError && authData.session) {
-        const result = await loadBookings();
-        if (!active) return;
-        const owned = (result.data ?? []).filter(
-          (booking) => booking.customerId === authData.session?.user.id && !isLegacyDemoBooking(booking)
-        );
-        setActiveCount(owned.filter((booking) => !['Completed', 'Cancelled'].includes(booking.status)).length);
-        return;
-      }
-      try {
-        const bookings = JSON.parse(window.localStorage.getItem('life-market-bookings') ?? '[]') as { id?: string; status?: string }[];
-        setActiveCount(Array.isArray(bookings)
-          ? bookings.filter((booking) => !isLegacyDemoBooking(booking) && !['Completed', 'Cancelled', 'completed', 'cancelled'].includes(booking.status ?? '')).length
-          : 0);
-      } catch {
-        setActiveCount(0);
-      }
-    }
-
-    syncBookings();
-    window.addEventListener('life-market:bookings-change', syncBookings);
-    window.addEventListener('life-market:auth-change', syncBookings);
-    return () => {
-      active = false;
-      window.removeEventListener('life-market:bookings-change', syncBookings);
-      window.removeEventListener('life-market:auth-change', syncBookings);
-    };
-  }, []);
 
   // Single mutually exclusive source of truth for active styling.
   const [activeTab, setActiveTab] = useState<Exclude<Tab, 'menu'>>('home');

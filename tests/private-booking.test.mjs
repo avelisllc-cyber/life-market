@@ -97,6 +97,7 @@ function browser(rows, userId, { migrated = true, contactsError = null } = {}) {
         eq: (key, value) => { filters.push((row) => row[key] === value); return query; },
         in: (key, values) => { filters.push((row) => values.includes(row[key])); return query; },
         order: () => query,
+        range: () => query,
         maybeSingle: () => { single = true; return query; },
         then: (resolve, reject) => Promise.resolve().then(run).then(resolve, reject),
       };
