@@ -122,6 +122,7 @@ import AvailabilityCalendar from "./availability-calendar";
 import ProAvailabilityManager from "./pro-availability-manager";
 import {
   EMPTY_AVAILABILITY,
+  losAngelesToday,
   mergeBookedSlots,
   slotState,
   type BookedSlot,
@@ -1258,7 +1259,7 @@ function loyaltyTierRank(tier: LoyaltyTier): number {
 }
 
 function getNext14Days(): Date[] {
-  const baseDate = new Date("2026-12-13T12:00:00");
+  const baseDate = new Date(`${losAngelesToday()}T12:00:00`);
   return Array.from({ length: 14 }, (_, index) => {
     const date = new Date(baseDate);
     date.setDate(date.getDate() + index + 1);

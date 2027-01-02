@@ -31,6 +31,15 @@ export const EMPTY_AVAILABILITY: ProAvailability = {
 export type SlotState = 'open' | 'booked' | 'blocked';
 export type DayState = 'open' | 'full' | 'closed';
 
+// Today's YYYY-MM-DD in Los Angeles, whatever time zone the device or server uses.
+export function losAngelesToday(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
+}
+
 function weekdayOf(date: string): number {
   return new Date(`${date}T12:00:00`).getDay();
 }

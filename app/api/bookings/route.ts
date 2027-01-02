@@ -11,6 +11,7 @@ import { LEGAL_VERSION } from '@/lib/lifemarket/legal';
 import { developmentHoldCleanupEnabled, scheduleDevelopmentHoldCleanup } from '@/lib/booking-cron';
 import { cleanupBookingHolds } from '@/lib/booking-holds';
 import { checkoutReadiness } from '@/lib/checkout-readiness';
+import { losAngelesToday } from '@/lib/lifemarket/availability';
 
 function holdExpiredReleasable(
   booking: {
@@ -151,6 +152,10 @@ export async function POST(request: NextRequest) {
       (alternateDate && (!/^\d{4}-\d{2}-\d{2}$/.test(alternateDate) || !['morning', 'afternoon', 'evening'].includes(alternateSlot))) ||
       input.legalAcknowledged !== true || Number(input.totalAmount) !== amounts.totalAmount) {
     return NextResponse.json({ error: 'Invalid booking details or changed price.' }, { status: 400 });
+  }
+  const today = losAngelesToday();
+  if (date <= today || (alternateDate && alternateDate <= today)) {
+    return NextResponse.json({ error: 'Choose a booking date after today (Los Angeles time).' }, { status: 400 });
   }
   const { data: existingBooking, error: bookingError } = await service.from('bookings')
     .select('id, code, customer_id, provider_id, status, payment_status, payment_mode, selected_package, add_ons, total_amount, applied_commission_rate, preferred_date, preferred_time_slot, alternate_date, alternate_time_slot, customer_name, customer_email, customer_address, customer_city, customer_zip, saved_address_id, stripe_checkout_session_id, hold_expires_at')

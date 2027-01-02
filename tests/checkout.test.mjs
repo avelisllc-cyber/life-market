@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import { losAngelesToday } from '../lib/lifemarket/availability.ts';
 import { checkoutConfigState, runCheckoutOnce, scheduleCheckoutConfig } from '../lib/lifemarket/checkout.ts';
 
 const mocks = {
@@ -18,6 +19,7 @@ const mocks = {
 };
 const files = {
   '@/lib/payout': '../lib/payout.ts',
+  '@/lib/lifemarket/availability': '../lib/lifemarket/availability.ts',
   '@/lib/lifemarket/add-ons': '../lib/lifemarket/add-ons.ts',
   '@/lib/lifemarket/legal': '../lib/lifemarket/legal.ts',
 };
@@ -28,6 +30,7 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
+const futureDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
 const { POST } = await import('../app/api/checkout/route.ts');
 const { POST: reserve } = await import('../app/api/bookings/route.ts');
 const { reconcileCheckoutSession } = await import('../lib/checkout-reconciliation.ts');
@@ -109,7 +112,7 @@ test('checkout creates one Stripe session per booking and resumes the saved sess
     id: '00000000-0000-4000-8000-000000000123', code: 'LM-123', customer_id: 'customer-1', provider_id: 'pro-1',
     provider_name: 'Test Pro', status: 'pending_payment', payment_status: 'pending', payment_mode: 'stripe',
     selected_package: { hours: 2 }, add_ons: [], total_amount: 105,
-    applied_commission_rate: 0.18, preferred_date: '2026-12-20', preferred_time_slot: 'morning',
+    applied_commission_rate: 0.18, preferred_date: futureDate, preferred_time_slot: 'morning',
     stripe_checkout_session_id: null, checkout_parameters: null, hold_expiration_processing: false,
     hold_expires_at: new Date(Date.now() + 900000).toISOString(),
   };
@@ -191,7 +194,7 @@ test('checkout cannot create a missing booking even when booking details are sup
   };
   const response = await POST({
     headers: new Headers({ Authorization: 'Bearer test-token' }),
-    json: async () => ({ bookingId: '00000000-0000-4000-8000-000000000123', booking: { date: '2026-12-20' } }),
+    json: async () => ({ bookingId: '00000000-0000-4000-8000-000000000123', booking: { date: futureDate } }),
   });
   assert.equal(response.status, 409);
 });
@@ -251,7 +254,7 @@ test('booking verification logs the database error and identifies missing hold m
     headers: new Headers({ Authorization: 'Bearer test-token' }),
     json: async () => ({
       bookingCode: 'LM-new', providerId: 'pro-1', hourlyRate: 50, hours: 2, addOns: [],
-      booking: { date: '2026-12-20', timeSlot: 'morning', customerZip: '90012', totalAmount: 105, legalAcknowledged: true },
+      booking: { date: futureDate, timeSlot: 'morning', customerZip: '90012', totalAmount: 105, legalAcknowledged: true },
     }),
   });
   assert.equal(response.status, 503);
@@ -289,7 +292,7 @@ test('booking reserves the slot without creating a Stripe session and returns 40
         assert.equal(name, 'get_pro_booked_slots');
         assert.equal(args.p_pro_id, 'pro-1');
         return scenario === 'lookup-error' ? { data: null, error: { message: 'unavailable' } }
-          : { data: scenario === 'occupied' ? [{ booked_date: '2026-12-20', time_slot: 'morning' }] : [], error: null };
+          : { data: scenario === 'occupied' ? [{ booked_date: futureDate, time_slot: 'morning' }] : [], error: null };
       },
       from(table) {
         assert.equal(table, 'bookings');
@@ -326,7 +329,7 @@ test('booking reserves the slot without creating a Stripe session and returns 40
         headers: new Headers({ Authorization: 'Bearer test-token' }),
         json: async () => ({
           bookingCode: 'LM-new', providerId: 'pro-1', hourlyRate: 50, hours: 2, addOns: [],
-          booking: { date: '2026-12-20', timeSlot: 'morning', customerZip: '90012', totalAmount: 105, legalAcknowledged: true },
+          booking: { date: futureDate, timeSlot: 'morning', customerZip: '90012', totalAmount: 105, legalAcknowledged: true },
         }),
       });
     } finally {
@@ -345,6 +348,45 @@ test('booking reserves the slot without creating a Stripe session and returns 40
       assert.equal(calls.includes('stripe'), false);
       if (scenario === 'occupied' || scenario === 'lookup-error') assert.equal(calls.includes('insert'), false);
     }
+  }
+});
+
+test('booking rejects past and same-day dates before touching the database', async (t) => {
+  const oldAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+  t.after(() => {
+    if (oldAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+    else process.env.NEXT_PUBLIC_APP_URL = oldAppUrl;
+  });
+  process.env.NEXT_PUBLIC_APP_URL = 'https://example.test';
+  globalThis.checkoutTestPublicClient = {
+    from() {
+      return {
+        select() { return this; }, eq() { return this; },
+        async maybeSingle() {
+          return { data: { hourly_rate: 50, loyalty_tier: 'Bronze', category: 'home-cleaning', full_name: 'Test Pro', custom_addons: [] }, error: null };
+        },
+      };
+    },
+  };
+  globalThis.checkoutTestService = {
+    auth: { getUser: async () => ({ data: { user: { id: 'customer-1' } }, error: null }) },
+    from() { throw new Error('must not query bookings for an old date'); },
+  };
+  const today = losAngelesToday();
+  for (const dates of [
+    { date: '2026-12-14' },
+    { date: today },
+    { date: futureDate, alternateDate: today, alternateTimeSlot: 'morning' },
+  ]) {
+    const response = await reserve({
+      headers: new Headers({ Authorization: 'Bearer test-token' }),
+      json: async () => ({
+        bookingCode: 'LM-old', providerId: 'pro-1', hourlyRate: 50, hours: 2, addOns: [],
+        booking: { ...dates, timeSlot: 'morning', totalAmount: 105, legalAcknowledged: true },
+      }),
+    });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /after today/);
   }
 });
 
@@ -384,7 +426,7 @@ test('reconciliation rejects a booking whose stored session link is stale or mis
           return Promise.resolve({
             data: {
               id: 'booking-123', code: 'LM-123', status: 'pending_payment',
-              payment_status: 'pending', preferred_date: '2026-12-20',
+              payment_status: 'pending', preferred_date: futureDate,
               preferred_time_slot: 'morning', total_amount: 105,
               // stale/different session link than the one being reconciled
               stripe_checkout_session_id: 'cs_stale',
